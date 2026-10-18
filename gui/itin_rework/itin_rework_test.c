@@ -38,6 +38,9 @@ CelestSystem *ir_system;
 CoordinateSystem *ir_coord_sys0;
 CoordinateSystem *ir_coord_sys1;
 
+Camera *cam0;
+Camera *cam1;
+
 
 double ir_dep_periapsis = 50e3;
 
@@ -79,6 +82,9 @@ void init_itin_rework_test(GtkBuilder *builder) {
 
 	ir_coord_sys0 = new_coordinate_system(GTK_WIDGET(da_ir_graphing0));
 	ir_coord_sys1 = new_coordinate_system(GTK_WIDGET(da_ir_graphing1));
+
+	// cam0 = new_camera(GTK_WIDGET(da_ir_graphing0), NULL, NULL, NULL, NULL, NULL);
+	// cam1 = new_camera(GTK_WIDGET(da_ir_graphing1), NULL, NULL, NULL, NULL, NULL);
 }
 
 void remove_step_from_itinerary_void_ptr(void *ptr) { remove_step_from_itinerary(ptr); }
@@ -834,7 +840,464 @@ int match_to_valid(Quad *quad, void *params_p, QuadPointFunc *point_func, int mi
 	return num_splits;
 }
 
+// dt --> inf
+Vector2 departure_true_anomaly_at_max_dt2(double r0, double r1, double delta_ta) {
+	double min_arr_ta;
+	Vector2 p1 = {r0, 0};
+	Vector2 p2 = {cos(delta_ta)*r1, sin(delta_ta)*r1};
+	double pxr = (p2.x-p1.x)/(r1 - r0);
+	double pyr = (p2.y-p1.y)/(r1 - r0);
+	double p = (2*pxr)/(pxr*pxr + pyr*pyr);
+	double q = (1-pyr*pyr)/(pxr*pxr + pyr*pyr);
+
+	// IF NAN IN 2D TRANSFER CALC, LOOK HERE. SQRT SHOULD NOT GET NEGATIVE
+	double inside_sqrt = p*p/4 - q;
+	if(inside_sqrt < 0) inside_sqrt *= -1;
+
+	double mx1 = -p/2 - sqrt(inside_sqrt);
+	double mx2 = -p/2 + sqrt(inside_sqrt);
+
+	Vector2 m_n[] = {
+		{mx1, +sqrt(1-mx1*mx1)},
+		{mx1, -sqrt(1-mx1*mx1)},
+		{mx2, +sqrt(1-mx2*mx2)},
+		{mx2, -sqrt(1-mx2*mx2)}
+	};
+
+	double m_ml_dot[4];
+
+	// dot product of m and ml should be 0, due to imprecision not accurately 0 -> find smallest of the pairs
+	// pair (0,1) and (2,3) (see above; two times two solutions of square root)
+	for(int i = 0; i < 4; i++) m_ml_dot[i] = m_n[i].x*m_n[i].x+pxr*m_n[i].x+m_n[i].y*m_n[i].y+pyr*m_n[i].y;
+	if(fabs(m_ml_dot[1]) < fabs(m_ml_dot[0])) m_n[0] = m_n[1];
+	m_n[1] = fabs(m_ml_dot[2]) < fabs(m_ml_dot[3]) ? m_n[2] : m_n[3];
+
+	double dt_inf_ta0 = 0, ell_hyp_thresh_ta0 = 0;
+
+	for(int i = 0; i < 2; i++) {
+		min_arr_ta = angle_ccw_vec2_vec2(p1, m_n[i]);
+		double min_theta2 = angle_ccw_vec2_vec2(p2, m_n[i]);
+		if(min_arr_ta > min_theta2) {
+			dt_inf_ta0 = pi_norm(min_arr_ta);
+		} else {
+			ell_hyp_thresh_ta0 = pi_norm(min_arr_ta);
+		}
+	}
+	return vec2(dt_inf_ta0, ell_hyp_thresh_ta0);
+}
+
+Orbit lambert_step(double r0, double r1, double ta0, double delta_ta, Body *body) {
+	ta0 = pi_norm(ta0);
+	double ta1 = pi_norm(ta0 + delta_ta);
+	double e = (r1 - r0) / (r0 * cos(ta0) - r1*cos(ta1));
+
+	// if(e < 0 || e >= 1) return constr_orbit_from_elements(0, e, 0, 0, 0, 0, body);
+
+	double rp = r0*(1 + e * cos(ta0))/(1 + e);
+	if(rp <= 0) rp = 1e-10;
+	double a = rp/(1-e);
+	double n = sqrt(body->mu / pow(fabs(a),3));
+
+	double t1,t2,dt;
+	double T = 2*M_PI/n;
+	double E1 = acos((e + cos(ta0))/(1 + e*cos(ta0)));
+	t1 = (E1 - e * sin(E1)) / n;
+	if(ta0 > M_PI) t1 = T - t1;
+	double E2 = acos((e + cos(ta1))/(1 + e*cos(ta1)));
+	t2 = (E2 - e * sin(E2)) / n;
+	if(ta1 > M_PI) t2 = T - t2;
+	dt = ta0 < ta1 ? t2 - t1 : T - t1 + t2;
+
+	return constr_orbit_from_elements(a, e, 0, T, dt, ta0, body);
+}
+
+int TOTAL_NUM_OF_ITERATIONS = 0;
+
+Lambert2 lambert_solve(double r0, double r1, double delta_ta, double target_dt, int num_waiting_orbits, bool right_branch, Body *cb) {
+	Vector2 limit_ta = departure_true_anomaly_at_max_dt2(r0, r1, delta_ta);
+
+	double min_ta0 = r0 > r1 ? limit_ta.x : limit_ta.y;
+	double max_ta0 = r0 > r1 ? limit_ta.y : limit_ta.x;
+
+	if(min_ta0 > max_ta0) min_ta0 -= 2*M_PI;
+
+	DataArray2 *dt_array = data_array2_create();
+
+	if(num_waiting_orbits > 0) {
+		data_array2_insert_new(dt_array, vec2(min_ta0, 1e100));
+		data_array2_insert_new(dt_array, vec2(max_ta0, 1e100));
+	} else {
+		data_array2_insert_new(dt_array, vec2(min_ta0, r1/r0 > 1 ? -target_dt : 1e100));
+		data_array2_insert_new(dt_array, vec2(max_ta0, r1/r0 > 1 ? 1e100 : -target_dt));
+	}
+
+	// true anomaly of r0, theta1 not normed to pi and true anomaly of r1
+	double ta0_pun;
+
+	double dt, T;
+	double a = 0, e = -1;
+	Orbit orbit;
+
+	enum LAMBERT_SOLVER_SUCCESS success = LAMBERT_MAX_ITERATIONS;
+
+	for(int i = 0; i < 100; i++) {
+		if(num_waiting_orbits == 0) {
+			ta0_pun = root_finder_monot_func_next_x(dt_array, 0.01, 1e-20);
+		} else {
+			if(!can_be_negative_monot_deriv(dt_array)) {
+				printf("- Iterations: %d\n", i);
+				break;
+			}
+			ta0_pun = root_finder_single_minimum_func_next_x(dt_array, !right_branch, 0.25, 1e-20);
+			// ta0_pun = root_finder_monot_deriv_next_x(dt_array, !right_branch);
+		}
+		// printf("%f\n", rad2deg(ta0_pun));
+		if(i > 3 && isnan(ta0_pun)) { success = LAMBERT_IMPRECISION; break;}	// increments are 0 (due to imprecision)
+		TOTAL_NUM_OF_ITERATIONS++;
+		orbit = lambert_step(r0, r1, ta0_pun, delta_ta, cb);
+		a = orbit.a;
+		e = orbit.e;
+		dt = orbit.arg_peri;
+		T = orbit.raan;
+
+		dt += T*num_waiting_orbits;
+
+		data_array2_insert_new(dt_array, vec2(ta0_pun, dt - target_dt));
+
+		if(fabs(target_dt-dt) < 1) {
+			printf("Iterations: %d\n", i+1);
+			success = LAMBERT_SUCCESS;
+			break;
+		}
+	}
+
+	data_array2_free(dt_array);
+	Lambert2 solution = {constr_orbit_from_elements(a, e, 0, 0, 0, 0, cb), pi_norm(ta0_pun), pi_norm(ta0_pun+delta_ta), success};
+	return solution;
+}
+
+typedef struct LambertSolution {
+	Orbit orbit;                         /**< Orbit resulting from Lambert solution */
+	double true_anomaly0;                /**< Initial true anomaly [radians] */
+	double true_anomaly1;                /**< Final true anomaly [radians] */
+	int num_waiting_orbits;
+	bool right_branch;
+} LambertSolution;
+
+typedef struct LambertSolutions {
+	LambertSolution *solutions;
+	int num_solutions;
+} LambertSolutions;
+
+Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, double r1, double delta_ta, int num_waiting_orbits, double target_dt, bool right_branch, Body *cb) {
+	double ta0_pun = 0;
+	enum LAMBERT_SOLVER_SUCCESS success = LAMBERT_MAX_ITERATIONS;
+	double a = 0;
+	double e = -1;
+
+	for(int i = 0; i < 100; i++) {
+		if(num_waiting_orbits == 0) {
+			ta0_pun = root_finder_monot_func_next_x(dt_array, 0.01, 1e-20);
+		} else {
+			if(!can_be_negative_monot_deriv(dt_array)) {
+				// printf("- Iterations: %d\n", i);
+				break;
+			}
+			ta0_pun = root_finder_single_minimum_func_next_x(dt_array, !right_branch, 0.25, 1e-20);
+		}
+		if(isnan(ta0_pun)) { success = LAMBERT_IMPRECISION; break;}	// increments are 0 (due to imprecision)
+		TOTAL_NUM_OF_ITERATIONS++;
+		Orbit orbit = lambert_step(r0, r1, ta0_pun, delta_ta, cb);
+		a = orbit.a;
+		e = orbit.e;
+		double dt = orbit.arg_peri;
+		double T = orbit.raan;
+
+		dt += T*num_waiting_orbits;
+
+		data_array2_insert_new(dt_array, vec2(ta0_pun, dt - target_dt));
+		data_array2_insert_new(period_array, vec2(ta0_pun, T));
+
+		if(fabs(target_dt-dt) < 1) {
+			// printf("Iterations: %d\n", i+1);
+			success = LAMBERT_SUCCESS;
+			break;
+		}
+	}
+
+	Lambert2 solution = {constr_orbit_from_elements(a, e, 0, 0, 0, 0, cb), pi_norm(ta0_pun), pi_norm(ta0_pun+delta_ta), success};
+	return solution;
+}
+
+LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double target_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_right_branch, bool check_left_branch, bool check_prograde, bool check_retrograde, Body *cb) {
+	int max_num_solutions = max_waiting_orbits-min_waiting_orbits+1;
+	if(check_left_branch && check_right_branch) max_num_solutions *= 2;
+	if(check_prograde && check_retrograde) max_num_solutions *= 2;
+
+	LambertSolutions solutions = {
+		.num_solutions = 0,
+		.solutions = malloc(sizeof(LambertSolution) * max_num_solutions),
+	};
+
+	DataArray2 *dt_array = data_array2_create();
+	DataArray2 *period_array = data_array2_create();
+
+	for(int c = 0; c <= 1; c++) {
+		if(c==0 && !check_prograde) continue;
+		if(c==1) {
+			if(!check_retrograde) break;
+			delta_ta = 2*M_PI-delta_ta;
+		}
+
+		Vector2 limit_ta = departure_true_anomaly_at_max_dt2(r0, r1, delta_ta);
+		double min_ta0 = r0 > r1 ? limit_ta.x : limit_ta.y;
+		double max_ta0 = r0 > r1 ? limit_ta.y : limit_ta.x;
+		if(min_ta0 > max_ta0) min_ta0 -= 2*M_PI;
+
+		data_array2_insert_new(dt_array, vec2(min_ta0, r1/r0 > 1 ? -target_dt : 1e100));
+		data_array2_insert_new(dt_array, vec2(max_ta0, r1/r0 > 1 ? 1e100 : -target_dt));
+		data_array2_insert_new(period_array, vec2(min_ta0, 1e100));
+		data_array2_insert_new(period_array, vec2(max_ta0, 1e100));
+
+		for(int i = min_waiting_orbits; i <= max_waiting_orbits; i++) {
+			if(i > 0) {
+				Vector2 *dt_data = data_array2_get_data(dt_array);
+				Vector2 *T_data = data_array2_get_data(period_array);
+				for(int j = 0; j < data_array2_size(dt_array); j++) dt_data[j].y += T_data[j].y;
+			}
+
+			if(check_left_branch || i == 0) {
+				Lambert2 lambert2 = lambert2_(dt_array, period_array, r0, r1, delta_ta, i, target_dt, false, cb);
+
+				if(lambert2.success == LAMBERT_SUCCESS) {
+					if(c==1) lambert2.orbit.i = M_PI;
+					solutions.solutions[solutions.num_solutions++] = (LambertSolution){
+						.orbit = lambert2.orbit,
+						.num_waiting_orbits = i,
+						.true_anomaly0 = lambert2.true_anomaly0,
+						.true_anomaly1 = lambert2.true_anomaly1,
+						.right_branch = false,
+					};
+				} else break;
+			}
+
+			if(check_right_branch && i > 0) {
+				Lambert2 lambert2 = lambert2_(dt_array, period_array, r0, r1, delta_ta, i, target_dt, true, cb);
+
+				if(lambert2.success == LAMBERT_SUCCESS) {
+					if(c==1) lambert2.orbit.i = M_PI;
+					solutions.solutions[solutions.num_solutions++] = (LambertSolution){
+						.orbit = lambert2.orbit,
+						.num_waiting_orbits = i,
+						.true_anomaly0 = lambert2.true_anomaly0,
+						.true_anomaly1 = lambert2.true_anomaly1,
+						.right_branch = true
+					};
+				} else break;
+			}
+		}
+		data_array2_clear(dt_array);
+		data_array2_clear(period_array);
+	}
+
+	data_array2_free(dt_array);
+	data_array2_free(period_array);
+	return solutions;
+}
+
 G_MODULE_EXPORT void on_calc_ir() {
+	Body *body = get_body_by_name("Earth", ir_system);
+	double r0 = 80e6;
+	double r1 = 30e6;
+	double delta_ta = deg2rad(80);
+	// cam0->pos = vec3(1, 0, r0>r1 ? r0 : r1);
+	// cam0->pos.z *= 10;
+	// camera_look_to_center(cam0);
+	// cam1->pos = vec3(1, 0, r0>r1 ? r0 : r1);
+	// cam1->pos.z *= 10;
+	// camera_look_to_center(cam1);
+
+	// Orbit orbit0 = constr_orbit_from_elements(r0, 0, 0, 0, 0, 0, body);
+	// double v0 = calc_orbital_speed(orbit0, r0);
+	//
+	// Vector2 limit_ta = departure_true_anomaly_at_max_dt2(r0, r1, delta_ta);
+	// double min_ta0 = r0 > r1 ? limit_ta.x : limit_ta.y;
+	// double max_ta0 = r0 > r1 ? limit_ta.y : limit_ta.x;
+	//
+	// if(min_ta0 > max_ta0) min_ta0 -= 2*M_PI;
+	//
+	// printf("%f   %f\n", rad2deg(min_ta0), rad2deg(max_ta0));
+	//
+	// DataArray2 *dt = data_array2_create();
+	// DataArray2 *a = data_array2_create();
+	// DataArray2 *e = data_array2_create();
+	// DataArray2 *p = data_array2_create();
+	// DataArray2 *dT = data_array2_create();
+	// DataArray2 *dTT = data_array2_create();
+	// DataArray2 *dTTT = data_array2_create();
+	// DataArray2 *v = data_array2_create();
+	//
+	//
+	// int num_steps = 1000;
+	// for(int i = 0; i <= num_steps-1; i++) {
+	// 	double ta0 = min_ta0 + (max_ta0-min_ta0)*((double)i/num_steps);
+	// 	Orbit orbit = lambert_step(r0, r1, ta0, delta_ta, body);
+	//
+	// 	data_array2_append_new(e, vec2(rad2deg(ta0), orbit.e));
+	// 	if(orbit.e < 0 || orbit.arg_peri <= 0 || isnan(orbit.arg_peri) || orbit.raan > 1e10) continue;
+	//
+	// 	double T = orbit.raan;
+	// 	double dt_ = orbit.arg_peri;
+	//
+	// 	data_array2_append_new(dt, vec2(rad2deg(ta0), dt_/(60*60)));
+	// 	data_array2_append_new(a, vec2(rad2deg(ta0), orbit.a));
+	// 	data_array2_append_new(dT, vec2(rad2deg(ta0), (dt_+T)/60/60));
+	// 	data_array2_append_new(dTT, vec2(rad2deg(ta0), (dt_+T+T)/60/60));
+	// 	data_array2_append_new(dTTT, vec2(rad2deg(ta0), (dt_+T+T+T)/60/60));
+	// 	data_array2_append_new(p, vec2(rad2deg(ta0), T/60/60));
+	//
+	// 	OSV osv1 = osv_from_orbit(orbit);
+	// 	Vector3 v0_ = scale_vec3(cross_vec3(vec3(0,0,1), norm_vec3(osv1.r)), v0);
+	// 	double vinf = mag_vec3(subtract_vec3(osv1.v, v0_));
+	//
+	// 	data_array2_append_new(v, vec2(rad2deg(ta0), vinf));
+	// }
+	//
+	// plot_data2(ir_coord_sys0, p, CS_AXIS_NUMBER, CS_AXIS_NUMBER, true);
+	// plot_data2(ir_coord_sys0, dt, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	// plot_data2(ir_coord_sys0, dT, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	// plot_data2(ir_coord_sys0, dTT, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	// plot_data2(ir_coord_sys0, dTTT, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	// plot_data2(ir_coord_sys1, v, CS_AXIS_NUMBER, CS_AXIS_NUMBER, true);
+	//
+	// return;
+
+	TimingMeasurements tm = init_timing_measurements();
+
+
+	TOTAL_NUM_OF_ITERATIONS = 0;
+	double target_dt = 80*60*60;
+	int num_orbits = 0;
+
+	start_time_measurement(&tm);
+	for(int i = 0; i < 1; i++) {
+		Lambert2 lambert_sol = lambert_solve(r0, r1, delta_ta, target_dt, i, false, body);
+		if(lambert_sol.success != LAMBERT_SUCCESS) break;
+		lambert_sol.orbit.arg_peri = -lambert_sol.true_anomaly0;
+		// draw_body(cam1, body->system, body, 0);
+		// cairo_set_source_rgb(cam1->screen->static_layer.cr, 0.0, 1.0, 0.0);
+		// draw_orbit(cam1, lambert_sol.orbit);
+		num_orbits++;
+
+		if(i == 0) continue;
+
+		lambert_sol = lambert_solve(r0, r1, delta_ta, target_dt, i, true, body);
+		if(lambert_sol.success != LAMBERT_SUCCESS) break;
+		lambert_sol.orbit.arg_peri = -lambert_sol.true_anomaly0;
+		// draw_body(cam1, body->system, body, 0);
+		// cairo_set_source_rgb(cam1->screen->static_layer.cr, 0.0, 1.0, 1.0);
+		// draw_orbit(cam1, lambert_sol.orbit);
+		num_orbits++;
+	}
+
+	delta_ta = 2*M_PI-delta_ta;
+
+	for(int i = 0; i < 0; i++) {
+		Lambert2 lambert_sol = lambert_solve(r0, r1, delta_ta, target_dt, i, false, body);
+		if(lambert_sol.success != LAMBERT_SUCCESS) break;
+		lambert_sol.orbit.arg_peri = -lambert_sol.true_anomaly0;
+		lambert_sol.orbit.i = M_PI-lambert_sol.orbit.i;
+		// draw_body(cam1, body->system, body, 0);
+		// cairo_set_source_rgb(cam1->screen->static_layer.cr, 1.0, 0.0, 0.0);
+		// draw_orbit(cam1, lambert_sol.orbit);
+		num_orbits++;
+
+		if(i == 0) continue;
+
+		lambert_sol = lambert_solve(r0, r1, delta_ta, target_dt, i, true, body);
+		if(lambert_sol.success != LAMBERT_SUCCESS) break;
+		lambert_sol.orbit.arg_peri = -lambert_sol.true_anomaly0;
+		lambert_sol.orbit.i = M_PI-lambert_sol.orbit.i;
+		// draw_body(cam1, body->system, body, 0);
+		// cairo_set_source_rgb(cam1->screen->static_layer.cr, 1.0, 0.0, 0.5);
+		// draw_orbit(cam1, lambert_sol.orbit);
+		num_orbits++;
+	}
+	end_time_measurement(&tm, "sol");
+
+	printf("# of orbits: %d\n", num_orbits);
+	printf("# of iterations: %d\n", TOTAL_NUM_OF_ITERATIONS);
+
+	// draw_camera_image(cam1);
+
+	printf("------------------------------\n");
+	TOTAL_NUM_OF_ITERATIONS = 0;
+	delta_ta = 2*M_PI-delta_ta;
+
+	start_time_measurement(&tm);
+	LambertSolutions sols = lambert_solve_adv(r0, r1, delta_ta, target_dt, 0, 100, true, true, true, true, body);
+	end_time_measurement(&tm, "sol_new");
+
+	int max_waiting_orbits = 10;
+	DataArray2 *arrays[max_waiting_orbits*10];
+	for(int i = 0; i < max_waiting_orbits*10; i++) {
+		arrays[i] = data_array2_create();
+	}
+
+	Orbit orbit0 = constr_orbit_from_elements(r0, 0, 0, 0, 0, 0, body);
+	double v0 = calc_orbital_speed(orbit0, r0);
+	for(int i = 0; i < 2000; i++) {
+		target_dt = (i+1)*6*60;
+		printf("i: %d\n", i);
+		sols = lambert_solve_adv(r0, r1, delta_ta, target_dt, 0, max_waiting_orbits, true, true, true, true, body);
+
+		for(int j = 0; j < sols.num_solutions; j++) {
+			OSV osv1 = osv_from_orbit(sols.solutions[j].orbit);
+			Vector3 v0_ = scale_vec3(cross_vec3(vec3(0,0,1), norm_vec3(osv1.r)), v0);
+			double vinf = mag_vec3(subtract_vec3(osv1.v, v0_));
+
+
+			int group_idx = sols.solutions[j].num_waiting_orbits*2 + sols.solutions[j].right_branch;
+			if(sols.solutions[j].orbit.i > M_PI/2) group_idx += 20;
+
+			printf("i: %d,  j: %d,  group_idx: %d,  wo: %d,   right_branch: %d,   tdt: %f,    vinf: %f\n", i, j, group_idx, sols.solutions[j].num_waiting_orbits, sols.solutions[j].right_branch, target_dt/(60*60), vinf);
+			data_array2_append_new(arrays[group_idx], vec2(target_dt/(60*60), vinf));
+		}
+	}
+
+
+	for(int i = 0; i < max_waiting_orbits*10; i++) {
+		plot_data2(ir_coord_sys0, arrays[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	}
+
+	print_timing_measurements(tm);
+	free_timing_measurements(&tm);
+
+
+	printf("# of orbits: %d\n", sols.num_solutions);
+	printf("# of iterations: %d\n", TOTAL_NUM_OF_ITERATIONS);
+
+	// draw_body(cam0, body->system, body, 0);
+	// for(int i = 0; i < sols.num_solutions; i++) {
+	// 	Orbit orbit = sols.solutions[i].orbit;
+	// 	orbit.arg_peri = -sols.solutions[i].true_anomaly0;
+	//
+	// 	if(orbit.i < M_PI/2) {
+	// 		if(!sols.solutions[i].right_branch) cairo_set_source_rgb(cam0->screen->static_layer.cr, 0.0, 1.0, 0.0);
+	// 		else cairo_set_source_rgb(cam0->screen->static_layer.cr, 0.0, 1.0, 1.0);
+	// 	} else {
+	// 		if(!sols.solutions[i].right_branch) cairo_set_source_rgb(cam0->screen->static_layer.cr, 1.0, 0.0, 0.0);
+	// 		else cairo_set_source_rgb(cam0->screen->static_layer.cr, 1.0, 0.0, 0.5);
+	// 	}
+	// 	draw_orbit(cam0, orbit);
+	// }
+
+	free(sols.solutions);
+	// draw_camera_image(cam0);
+}
+
+
+G_MODULE_EXPORT void on_calc_ir____() {
 	TimingMeasurements tm = init_timing_measurements();
 	char *string;
 
