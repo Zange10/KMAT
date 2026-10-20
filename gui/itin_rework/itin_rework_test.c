@@ -45,6 +45,10 @@ Camera *cam1;
 double ir_dep_periapsis = 50e3;
 
 void on_ir_screen_resize(GtkWidget *widget, cairo_t *cr, gpointer *ptr);
+void update_ir_system_view();
+void on_ir_screen_scroll(GtkWidget *widget, GdkEventScroll *event, gpointer *ptr);
+void on_ir_screen_resize_cam(GtkWidget *widget, cairo_t *cr, gpointer *ptr);
+void on_ir_screen_mouse_move(GtkWidget *widget, GdkEventButton *event, gpointer *ptr);
 
 
 void init_itin_rework_test(GtkBuilder *builder) {
@@ -81,11 +85,74 @@ void init_itin_rework_test(GtkBuilder *builder) {
 	}
 
 	ir_coord_sys0 = new_coordinate_system(GTK_WIDGET(da_ir_graphing0));
-	ir_coord_sys1 = new_coordinate_system(GTK_WIDGET(da_ir_graphing1));
+	// ir_coord_sys1 = new_coordinate_system(GTK_WIDGET(da_ir_graphing1));
 
 	// cam0 = new_camera(GTK_WIDGET(da_ir_graphing0), NULL, NULL, NULL, NULL, NULL);
-	// cam1 = new_camera(GTK_WIDGET(da_ir_graphing1), NULL, NULL, NULL, NULL, NULL);
+	cam1 = new_camera(GTK_WIDGET(da_ir_graphing1),  &on_ir_screen_resize_cam, &on_enable_camera_rotation, &on_disable_camera_rotation, &on_ir_screen_mouse_move, &on_ir_screen_scroll);
+	update_camera_to_celestial_system(cam1, ir_system, deg2rad(90), 0);
+
 }
+
+double t0 = 0, t1 = 0;
+struct ItinStep step[10];
+int num_orbits = 0;
+
+// TRANSFER PLANNER SYSTEM VIEW CALLBACKS -----------------------------------------------
+void update_ir_system_view() {
+	clear_camera_screen(cam1);
+	if(ir_system == NULL) return;
+
+	Body *body0 = get_body_by_name("Earth", ir_system);
+	Body *body1 = get_body_by_name("Venus", ir_system);
+
+
+
+	struct Orbit orbit = body1->orbit;
+	if(ir_system->prop_method == EPHEMS) {
+		struct OSV body_osv = osv_from_ephem(body1->ephem, body1->num_ephems, t1, ir_system->cb);
+		orbit = constr_orbit_from_osv(body_osv.r, body_osv.v, ir_system->cb);
+		// cam1->looking = norm_vec3(subtract_vec3(body_osv.r, cam1->pos));
+	}
+	draw_body(cam1, ir_system, body1, t1);
+	draw_orbit(cam1, orbit);
+
+	draw_body(cam1, ir_system, ir_system->cb, t0);
+
+	draw_body(cam1, ir_system, body0, t0);
+	orbit = body0->orbit;
+	if(ir_system->prop_method == EPHEMS) {
+		struct OSV body_osv = osv_from_ephem(body0->ephem, body0->num_ephems, t0, ir_system->cb);
+		orbit = constr_orbit_from_osv(body_osv.r, body_osv.v, ir_system->cb);
+	}
+	draw_orbit(cam1, orbit);
+
+	cairo_set_source_rgb(cam1->screen->static_layer.cr, 0, 1.0, 1.0);
+
+	for(int i = 0; i < num_orbits; i++) {
+		draw_trajectory(cam1, (OSV) {step[i].r, step[i].v_dep}, step[i].date, ir_system->cb);
+	}
+
+	draw_camera_image(cam1);
+}
+
+void on_ir_screen_scroll(GtkWidget *widget, GdkEventScroll *event, gpointer *ptr) {
+	on_camera_zoom(widget, event, cam1);
+	update_ir_system_view();
+}
+
+void on_ir_screen_resize_cam(GtkWidget *widget, cairo_t *cr, gpointer *ptr) {
+	resize_camera_screen(cam1);
+	update_ir_system_view();
+}
+
+void on_ir_screen_mouse_move(GtkWidget *widget, GdkEventButton *event, gpointer *ptr) {
+	if (cam1->rotation_sensitive) {
+		on_camera_rotate(cam1, event);
+		update_ir_system_view();
+	}
+}
+
+
 
 void remove_step_from_itinerary_void_ptr(void *ptr) { remove_step_from_itinerary(ptr); }
 
@@ -1000,7 +1067,7 @@ Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, do
 			ta0_pun = root_finder_monot_func_next_x(dt_array, 0.01, 1e-20);
 		} else {
 			if(!can_be_negative_monot_deriv(dt_array)) {
-				// printf("- Iterations: %d\n", i);
+				printf("- Iterations: %d\n", i);
 				break;
 			}
 			ta0_pun = root_finder_single_minimum_func_next_x(dt_array, !right_branch, 0.25, 1e-20);
@@ -1019,7 +1086,8 @@ Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, do
 		data_array2_insert_new(period_array, vec2(ta0_pun, T));
 
 		if(fabs(target_dt-dt) < 1) {
-			// printf("Iterations: %d\n", i+1);
+			print_data_array2(dt_array, "angle", "dt");
+			printf("Iterations: %d\n", i+1);
 			success = LAMBERT_SUCCESS;
 			break;
 		}
@@ -1029,7 +1097,7 @@ Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, do
 	return solution;
 }
 
-LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double target_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_right_branch, bool check_left_branch, bool check_prograde, bool check_retrograde, Body *cb) {
+LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double target_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_left_branch, bool check_right_branch, bool check_prograde, bool check_retrograde, Body *cb) {
 	int max_num_solutions = max_waiting_orbits-min_waiting_orbits+1;
 	if(check_left_branch && check_right_branch) max_num_solutions *= 2;
 	if(check_prograde && check_retrograde) max_num_solutions *= 2;
@@ -1046,7 +1114,9 @@ LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double
 		if(c==0 && !check_prograde) continue;
 		if(c==1) {
 			if(!check_retrograde) break;
+			printf("Delta_ta = %f     ", rad2deg(delta_ta));
 			delta_ta = 2*M_PI-delta_ta;
+			printf("RG Delta_ta = %f\n", rad2deg(delta_ta));
 		}
 
 		Vector2 limit_ta = departure_true_anomaly_at_max_dt2(r0, r1, delta_ta);
@@ -1071,6 +1141,7 @@ LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double
 
 				if(lambert2.success == LAMBERT_SUCCESS) {
 					if(c==1) lambert2.orbit.i = M_PI;
+					printf("true_anomaly0: %f\n", rad2deg(lambert2.true_anomaly0));
 					solutions.solutions[solutions.num_solutions++] = (LambertSolution){
 						.orbit = lambert2.orbit,
 						.num_waiting_orbits = i,
@@ -1105,11 +1176,135 @@ LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double
 	return solutions;
 }
 
+Lambert3 convert_lambert2_lambert3(LambertSolution lam_sol, Vector3 r0, double r0_mag, Vector3 r1, double r1_mag) {
+	double ta0 = lam_sol.true_anomaly0;
+	double ta1 = lam_sol.true_anomaly1;
+	Orbit orbit = lam_sol.orbit;
+	double a = orbit.a;
+	double e = orbit.e;
+	bool prograde = orbit.i < M_PI/2;
+
+	Vector3 h = norm_vec3(cross_vec3(r0, r1));
+	if(h.z < 0 == prograde) h = scale_vec3(h, -1);
+	double incl = acos(h.z);
+
+	Vector3 n = norm_vec3(vec3(-h.y, h.x, 0));
+	double raan = angle_vec3_vec3(vec3(1,0,0), n);
+	if(n.y < 0) raan = 2*M_PI-raan;
+
+	Vector3 periapsis_dir = rotate_vector_around_axis(scale_vec3(r0, 1/r0_mag), h, -ta0);
+	print_vec3(periapsis_dir);
+
+	double arg_peri = angle_vec3_vec3(periapsis_dir, n);
+	if(cross_vec3(n, periapsis_dir).z < 0 == prograde) arg_peri = 2*M_PI-arg_peri;
+
+	double fpa0 = calc_orbit_flight_path_angle(e, ta0);
+	double fpa1 = calc_orbit_flight_path_angle(e, ta1);
+
+	double v0_mag = calc_orbital_speed(orbit, r0_mag);
+	double v1_mag = calc_orbital_speed(orbit, r1_mag);
+
+	Vector2 v0_2d = calc_vel_vec2(r0_mag, v0_mag, ta0, fpa0);
+	Vector2 v1_2d = calc_vel_vec2(r1_mag, v1_mag, ta1, fpa1);
+
+	printf("ta0: %f,  fpa0: %f,  i:  %f,  RAAN:  %f,   Arg_Peri: %f\n", rad2deg(ta0), rad2deg(fpa0), rad2deg(incl), rad2deg(raan), rad2deg(arg_peri));
+
+	Vector3 v0 = heliocentric_rot(v0_2d, raan, arg_peri, incl);
+	Vector3 v1 = heliocentric_rot(v1_2d, raan, arg_peri, incl);
+
+	return (Lambert3) {r0, v0, r1, v1, LAMBERT_SUCCESS};
+}
+
+Lambert3 calc_lambert3_adv(Vector3 r0, Vector3 r1, double target_dt, Body *cb, bool retrograde) {
+	double r0_mag = mag_vec3(r0);
+	double r1_mag = mag_vec3(r1);
+	double delta_ta = angle_vec3_vec3(r0, r1);
+	if (cross_vec3(r0, r1).z < 0) delta_ta = 2 * M_PI - delta_ta;
+	LambertSolutions solution2d = lambert_solve_adv(r0_mag, r1_mag, delta_ta, target_dt, 0, 0, false, true, !retrograde, retrograde, cb);
+
+	if(solution2d.num_solutions == 0) {
+		return (Lambert3) {.success = LAMBERT_NO_SOLUTION};
+	}
+
+	Lambert3 l3_sol = convert_lambert2_lambert3(solution2d.solutions[0], r0, r0_mag, r1, r1_mag);
+
+	Vector3 origin = {0, 0, 0};
+	Plane3 p_0 = constr_plane3(origin, vec3(1,0,0), vec3(0,1,0));
+	Plane3 p_T = constr_plane3(origin, r0, r1);
+	Orbit orbit2d = solution2d.solutions[0].orbit;
+	double e = orbit2d.e;
+	double ta0 = solution2d.solutions[0].true_anomaly0;
+	double ta1 = solution2d.solutions[0].true_anomaly1;
+
+	double fpa0 = calc_orbit_flight_path_angle(e, ta0);
+	double fpa1 = calc_orbit_flight_path_angle(e, ta1);
+
+	double v0_mag = calc_orbital_speed(orbit2d, r0_mag);
+	double v1_mag = calc_orbital_speed(orbit2d, r1_mag);
+
+	Vector2 v0_2d = calc_vel_vec2(r0_mag, v0_mag, ta0, fpa0);
+	Vector2 v1_2d = calc_vel_vec2(r1_mag, v1_mag, ta1, fpa1);
+
+	// calculate RAAN, inclination and argument of periapsis
+	Vector3 inters_line = calc_intersecting_line_dir_plane3(p_0, p_T);
+	if(inters_line.y < 0) inters_line = scale_vec3(inters_line, -1); // for rotation of raan in clock-wise direction
+	Vector3 in_plane_up = cross_vec3(inters_line, norm_vector_plane3(p_T));    // 90° to intersecting line and norm vector of plane
+	if(in_plane_up.z < 0) in_plane_up = scale_vec3(in_plane_up, -1);   // this vector is always 90° before raan for prograde orbits
+	double raan = in_plane_up.x <= 0 ? angle_vec3_vec3(vec3(1,0,0), inters_line) : angle_vec3_vec3(vec3(1,0,0), inters_line) + M_PI;   // raan 90° behind in_plane_up
+
+	//double i = angle_plane_plane(p_T, p_0);   // can create angles greater than 90°
+	double i = angle_plane3_vec3(p_0, in_plane_up);   // also possible to get angle between p_0 and in_plane_up
+
+	double arg_peri = 2*M_PI - ta0;
+	if(raan < M_PI) {
+		if(r0.z >= 0) arg_peri += angle_vec3_vec3(inters_line, r0);
+		else arg_peri += 2*M_PI - angle_vec3_vec3(inters_line, r0);
+	} else {
+		if(r0.z <= 0) arg_peri += angle_vec3_vec3(inters_line, r0)+M_PI;
+		else arg_peri += M_PI - angle_vec3_vec3(inters_line, r0);
+	}
+
+	free(solution2d.solutions);
+	return l3_sol;
+}
+
+
 G_MODULE_EXPORT void on_calc_ir() {
+	Body *body0 = get_body_by_name("Earth", ir_system);
+	Body *body1 = get_body_by_name("Venus", ir_system);
+
+	t0 = convert_date_JD((Datetime){1950, 1, 1, 0, 0, 0, DATE_ISO});
+	double target_dt = 90*86400;
+	t1 = t0 + target_dt;
+
+	OSV osv0 = osv_from_ephem(body0->ephem, body0->num_ephems, t0, ir_system->cb);
+	OSV osv1 = osv_from_ephem(body1->ephem, body1->num_ephems, t1, ir_system->cb);
+
+
+	Lambert3 l3_sol = calc_lambert3_adv(osv0.r, osv1.r, target_dt, ir_system->cb, num_orbits>0);
+
+	OSV osv1_ = propagate_osv_time((OSV) {l3_sol.r0, l3_sol.v0}, ir_system->cb, target_dt);
+	print_vec3(osv1_.r);
+	print_vec3(osv1.r);
+
+	print_vec3(scale_vec3(subtract_vec3(osv1.r, osv1_.r), 1e-6));
+
+	struct ItinStep *s = &step[num_orbits++];
+	s->r = l3_sol.r0;
+	s->v_dep = l3_sol.v0;
+	s->date = target_dt/86400;
+
+	update_ir_system_view();
+	return;
+
+
+
 	Body *body = get_body_by_name("Earth", ir_system);
 	double r0 = 80e6;
 	double r1 = 30e6;
 	double delta_ta = deg2rad(80);
+
+
 	// cam0->pos = vec3(1, 0, r0>r1 ? r0 : r1);
 	// cam0->pos.z *= 10;
 	// camera_look_to_center(cam0);
@@ -1176,7 +1371,7 @@ G_MODULE_EXPORT void on_calc_ir() {
 
 
 	TOTAL_NUM_OF_ITERATIONS = 0;
-	double target_dt = 80*60*60;
+	target_dt = 80*60*60;
 	int num_orbits = 0;
 
 	start_time_measurement(&tm);

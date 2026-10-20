@@ -14,6 +14,7 @@ void draw_stroke(cairo_t *cr, Vector2 p1, Vector2 p2);
 void draw_celestial_system(Camera *camera, CelestSystem *system, double jd_date);
 void draw_body(Camera *camera, CelestSystem *system, Body *body, double jd_date);
 void draw_orbit(Camera *camera, Orbit orbit);
+void draw_trajectory(Camera *camera, struct OSV osv0, double dt, struct Body *attractor);
 void draw_itinerary(Camera *camera, CelestSystem *system, struct ItinStep *tf, double current_time);
 void draw_orbit_2d(cairo_t *cr, Vector2 center, double scale, Vector3 r, Vector3 v, Body *attractor);
 void draw_body_2d(cairo_t *cr, Vector2 center, double scale, Vector3 r);
