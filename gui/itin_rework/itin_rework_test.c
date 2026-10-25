@@ -93,8 +93,8 @@ void init_itin_rework_test(GtkBuilder *builder) {
 
 }
 
-double t0 = 0, t1 = 0;
-struct ItinStep step[10];
+double global_t0 = 0, global_t1 = 0;
+struct ItinStep step[1000];
 int num_orbits = 0;
 
 // TRANSFER PLANNER SYSTEM VIEW CALLBACKS -----------------------------------------------
@@ -109,26 +109,29 @@ void update_ir_system_view() {
 
 	struct Orbit orbit = body1->orbit;
 	if(ir_system->prop_method == EPHEMS) {
-		struct OSV body_osv = osv_from_ephem(body1->ephem, body1->num_ephems, t1, ir_system->cb);
+		struct OSV body_osv = osv_from_ephem(body1->ephem, body1->num_ephems, global_t1, ir_system->cb);
 		orbit = constr_orbit_from_osv(body_osv.r, body_osv.v, ir_system->cb);
 		// cam1->looking = norm_vec3(subtract_vec3(body_osv.r, cam1->pos));
 	}
-	draw_body(cam1, ir_system, body1, t1);
+	draw_body(cam1, ir_system, body1, global_t1);
 	draw_orbit(cam1, orbit);
 
-	draw_body(cam1, ir_system, ir_system->cb, t0);
+	draw_body(cam1, ir_system, ir_system->cb, global_t0);
 
-	draw_body(cam1, ir_system, body0, t0);
+	draw_body(cam1, ir_system, body0, global_t0);
 	orbit = body0->orbit;
 	if(ir_system->prop_method == EPHEMS) {
-		struct OSV body_osv = osv_from_ephem(body0->ephem, body0->num_ephems, t0, ir_system->cb);
+		struct OSV body_osv = osv_from_ephem(body0->ephem, body0->num_ephems, global_t0, ir_system->cb);
 		orbit = constr_orbit_from_osv(body_osv.r, body_osv.v, ir_system->cb);
 	}
 	draw_orbit(cam1, orbit);
 
-	cairo_set_source_rgb(cam1->screen->static_layer.cr, 0, 1.0, 1.0);
 
 	for(int i = 0; i < num_orbits; i++) {
+		if(cross_vec3(step[i].r, step[i].v_dep).z > 0)
+			cairo_set_source_rgb(cam1->screen->static_layer.cr, 0, 1.0, 1.0);
+		else
+			cairo_set_source_rgb(cam1->screen->static_layer.cr, 1.0, 1.0, 0.0);
 		draw_trajectory(cam1, (OSV) {step[i].r, step[i].v_dep}, step[i].date, ir_system->cb);
 	}
 
@@ -1012,7 +1015,7 @@ Lambert2 lambert_solve(double r0, double r1, double delta_ta, double target_dt, 
 			ta0_pun = root_finder_monot_func_next_x(dt_array, 0.01, 1e-20);
 		} else {
 			if(!can_be_negative_monot_deriv(dt_array)) {
-				printf("- Iterations: %d\n", i);
+				// printf("- Iterations: %d\n", i);
 				break;
 			}
 			ta0_pun = root_finder_single_minimum_func_next_x(dt_array, !right_branch, 0.25, 1e-20);
@@ -1032,7 +1035,7 @@ Lambert2 lambert_solve(double r0, double r1, double delta_ta, double target_dt, 
 		data_array2_insert_new(dt_array, vec2(ta0_pun, dt - target_dt));
 
 		if(fabs(target_dt-dt) < 1) {
-			printf("Iterations: %d\n", i+1);
+			// printf("Iterations: %d\n", i+1);
 			success = LAMBERT_SUCCESS;
 			break;
 		}
@@ -1043,20 +1046,35 @@ Lambert2 lambert_solve(double r0, double r1, double delta_ta, double target_dt, 
 	return solution;
 }
 
-typedef struct LambertSolution {
+typedef struct Lambert2Solution {
 	Orbit orbit;                         /**< Orbit resulting from Lambert solution */
 	double true_anomaly0;                /**< Initial true anomaly [radians] */
 	double true_anomaly1;                /**< Final true anomaly [radians] */
 	int num_waiting_orbits;
-	bool right_branch;
-} LambertSolution;
+	bool left_branch;
+	bool prograde;
+} Lambert2Solution;
 
-typedef struct LambertSolutions {
-	LambertSolution *solutions;
+typedef struct Lambert2Solutions {
+	Lambert2Solution *solutions;
 	int num_solutions;
-} LambertSolutions;
+} Lambert2Solutions;
 
-Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, double r1, double delta_ta, int num_waiting_orbits, double target_dt, bool right_branch, Body *cb) {
+typedef struct Lambert3Solution {
+	Vector3 r0, v0;                     /**< Initial position and velocity vectors */
+	Vector3 r1, v1;                     /**< Final position and velocity vectors */
+	Orbit orbit;                        /**< Orbit resulting from Lambert solution */
+	int num_waiting_orbits;
+	bool left_branch;
+	bool prograde;
+} Lambert3Solution;
+
+typedef struct Lambert3Solutions {
+	Lambert3Solution *solutions;
+	int num_solutions;
+} Lambert3Solutions;
+
+Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, double r1, double delta_ta, int num_waiting_orbits, double target_dt, bool left_branch, Body *cb) {
 	double ta0_pun = 0;
 	enum LAMBERT_SOLVER_SUCCESS success = LAMBERT_MAX_ITERATIONS;
 	double a = 0;
@@ -1067,10 +1085,10 @@ Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, do
 			ta0_pun = root_finder_monot_func_next_x(dt_array, 0.01, 1e-20);
 		} else {
 			if(!can_be_negative_monot_deriv(dt_array)) {
-				printf("- Iterations: %d\n", i);
+				// printf("- Iterations: %d\n", i);
 				break;
 			}
-			ta0_pun = root_finder_single_minimum_func_next_x(dt_array, !right_branch, 0.25, 1e-20);
+			ta0_pun = root_finder_single_minimum_func_next_x(dt_array, left_branch, 0.25, 1e-20);
 		}
 		if(isnan(ta0_pun)) { success = LAMBERT_IMPRECISION; break;}	// increments are 0 (due to imprecision)
 		TOTAL_NUM_OF_ITERATIONS++;
@@ -1086,8 +1104,8 @@ Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, do
 		data_array2_insert_new(period_array, vec2(ta0_pun, T));
 
 		if(fabs(target_dt-dt) < 1) {
-			print_data_array2(dt_array, "angle", "dt");
-			printf("Iterations: %d\n", i+1);
+			// print_data_array2(dt_array, "angle", "dt");
+			// printf("Iterations: %d\n", i+1);
 			success = LAMBERT_SUCCESS;
 			break;
 		}
@@ -1097,14 +1115,14 @@ Lambert2 lambert2_(DataArray2 *dt_array, DataArray2 *period_array, double r0, do
 	return solution;
 }
 
-LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double target_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_left_branch, bool check_right_branch, bool check_prograde, bool check_retrograde, Body *cb) {
+Lambert2Solutions lambert_solve_adv(double r0, double r1, double delta_ta, double target_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_left_branch, bool check_right_branch, bool check_prograde, bool check_retrograde, Body *cb) {
 	int max_num_solutions = max_waiting_orbits-min_waiting_orbits+1;
 	if(check_left_branch && check_right_branch) max_num_solutions *= 2;
 	if(check_prograde && check_retrograde) max_num_solutions *= 2;
 
-	LambertSolutions solutions = {
+	Lambert2Solutions solutions = {
 		.num_solutions = 0,
-		.solutions = malloc(sizeof(LambertSolution) * max_num_solutions),
+		.solutions = malloc(sizeof(Lambert2Solution) * max_num_solutions),
 	};
 
 	DataArray2 *dt_array = data_array2_create();
@@ -1114,14 +1132,15 @@ LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double
 		if(c==0 && !check_prograde) continue;
 		if(c==1) {
 			if(!check_retrograde) break;
-			printf("Delta_ta = %f     ", rad2deg(delta_ta));
+			// printf("Delta_ta = %f     ", rad2deg(delta_ta));
 			delta_ta = 2*M_PI-delta_ta;
-			printf("RG Delta_ta = %f\n", rad2deg(delta_ta));
+			// printf("RG Delta_ta = %f\n", rad2deg(delta_ta));
 		}
 
 		Vector2 limit_ta = departure_true_anomaly_at_max_dt2(r0, r1, delta_ta);
 		double min_ta0 = r0 > r1 ? limit_ta.x : limit_ta.y;
 		double max_ta0 = r0 > r1 ? limit_ta.y : limit_ta.x;
+
 		if(min_ta0 > max_ta0) min_ta0 -= 2*M_PI;
 
 		data_array2_insert_new(dt_array, vec2(min_ta0, r1/r0 > 1 ? -target_dt : 1e100));
@@ -1137,32 +1156,34 @@ LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double
 			}
 
 			if(check_left_branch || i == 0) {
-				Lambert2 lambert2 = lambert2_(dt_array, period_array, r0, r1, delta_ta, i, target_dt, false, cb);
+				Lambert2 lambert2 = lambert2_(dt_array, period_array, r0, r1, delta_ta, i, target_dt, true, cb);
 
 				if(lambert2.success == LAMBERT_SUCCESS) {
 					if(c==1) lambert2.orbit.i = M_PI;
-					printf("true_anomaly0: %f\n", rad2deg(lambert2.true_anomaly0));
-					solutions.solutions[solutions.num_solutions++] = (LambertSolution){
+					// printf("true_anomaly0: %f\n", rad2deg(lambert2.true_anomaly0));
+					solutions.solutions[solutions.num_solutions++] = (Lambert2Solution){
 						.orbit = lambert2.orbit,
 						.num_waiting_orbits = i,
 						.true_anomaly0 = lambert2.true_anomaly0,
 						.true_anomaly1 = lambert2.true_anomaly1,
-						.right_branch = false,
+						.left_branch = true,
+						.prograde = c==0
 					};
 				} else break;
 			}
 
 			if(check_right_branch && i > 0) {
-				Lambert2 lambert2 = lambert2_(dt_array, period_array, r0, r1, delta_ta, i, target_dt, true, cb);
+				Lambert2 lambert2 = lambert2_(dt_array, period_array, r0, r1, delta_ta, i, target_dt, false, cb);
 
 				if(lambert2.success == LAMBERT_SUCCESS) {
 					if(c==1) lambert2.orbit.i = M_PI;
-					solutions.solutions[solutions.num_solutions++] = (LambertSolution){
+					solutions.solutions[solutions.num_solutions++] = (Lambert2Solution){
 						.orbit = lambert2.orbit,
 						.num_waiting_orbits = i,
 						.true_anomaly0 = lambert2.true_anomaly0,
 						.true_anomaly1 = lambert2.true_anomaly1,
-						.right_branch = true
+						.left_branch = false,
+						.prograde = c==0
 					};
 				} else break;
 			}
@@ -1176,7 +1197,7 @@ LambertSolutions lambert_solve_adv(double r0, double r1, double delta_ta, double
 	return solutions;
 }
 
-Lambert3 convert_lambert2_lambert3(LambertSolution lam_sol, Vector3 r0, double r0_mag, Vector3 r1, double r1_mag) {
+Lambert3Solution convert_lambert2_lambert3(Lambert2Solution lam_sol, Vector3 r0, double r0_mag, Vector3 r1, double r1_mag) {
 	double ta0 = lam_sol.true_anomaly0;
 	double ta1 = lam_sol.true_anomaly1;
 	Orbit orbit = lam_sol.orbit;
@@ -1193,7 +1214,7 @@ Lambert3 convert_lambert2_lambert3(LambertSolution lam_sol, Vector3 r0, double r
 	if(n.y < 0) raan = 2*M_PI-raan;
 
 	Vector3 periapsis_dir = rotate_vector_around_axis(scale_vec3(r0, 1/r0_mag), h, -ta0);
-	print_vec3(periapsis_dir);
+	// print_vec3(periapsis_dir);
 
 	double arg_peri = angle_vec3_vec3(periapsis_dir, n);
 	if(cross_vec3(n, periapsis_dir).z < 0 == prograde) arg_peri = 2*M_PI-arg_peri;
@@ -1207,231 +1228,658 @@ Lambert3 convert_lambert2_lambert3(LambertSolution lam_sol, Vector3 r0, double r
 	Vector2 v0_2d = calc_vel_vec2(r0_mag, v0_mag, ta0, fpa0);
 	Vector2 v1_2d = calc_vel_vec2(r1_mag, v1_mag, ta1, fpa1);
 
-	printf("ta0: %f,  fpa0: %f,  i:  %f,  RAAN:  %f,   Arg_Peri: %f\n", rad2deg(ta0), rad2deg(fpa0), rad2deg(incl), rad2deg(raan), rad2deg(arg_peri));
+	// printf("ta0: %f,  fpa0: %f,  i:  %f,  RAAN:  %f,   Arg_Peri: %f\n", rad2deg(ta0), rad2deg(fpa0), rad2deg(incl), rad2deg(raan), rad2deg(arg_peri));
 
 	Vector3 v0 = heliocentric_rot(v0_2d, raan, arg_peri, incl);
 	Vector3 v1 = heliocentric_rot(v1_2d, raan, arg_peri, incl);
 
-	return (Lambert3) {r0, v0, r1, v1, LAMBERT_SUCCESS};
+	orbit.i = incl;
+	orbit.raan = raan;
+	orbit.arg_peri = arg_peri;
+	orbit.ta = lam_sol.true_anomaly0;
+
+
+	return (Lambert3Solution) {r0, v0, r1, v1, orbit, lam_sol.num_waiting_orbits, lam_sol.left_branch, lam_sol.prograde};
 }
 
-Lambert3 calc_lambert3_adv(Vector3 r0, Vector3 r1, double target_dt, Body *cb, bool retrograde) {
+Lambert3Solutions calc_lambert3_adv(Vector3 r0, Vector3 r1, double target_dt, Body *cb, int min_waiting_orbits, int max_waiting_orbits, bool check_left_branch, bool check_right_branch, bool check_prograde, bool check_retrograde) {
 	double r0_mag = mag_vec3(r0);
 	double r1_mag = mag_vec3(r1);
 	double delta_ta = angle_vec3_vec3(r0, r1);
 	if (cross_vec3(r0, r1).z < 0) delta_ta = 2 * M_PI - delta_ta;
-	LambertSolutions solution2d = lambert_solve_adv(r0_mag, r1_mag, delta_ta, target_dt, 0, 0, false, true, !retrograde, retrograde, cb);
+
+	Lambert2Solutions solution2d = lambert_solve_adv(r0_mag, r1_mag, delta_ta, target_dt, min_waiting_orbits, max_waiting_orbits, check_left_branch, check_right_branch, check_prograde, check_retrograde, cb);
 
 	if(solution2d.num_solutions == 0) {
-		return (Lambert3) {.success = LAMBERT_NO_SOLUTION};
+		free(solution2d.solutions);
+		return (Lambert3Solutions) {.solutions = NULL, .num_solutions = 0};
 	}
 
-	Lambert3 l3_sol = convert_lambert2_lambert3(solution2d.solutions[0], r0, r0_mag, r1, r1_mag);
-
-	Vector3 origin = {0, 0, 0};
-	Plane3 p_0 = constr_plane3(origin, vec3(1,0,0), vec3(0,1,0));
-	Plane3 p_T = constr_plane3(origin, r0, r1);
-	Orbit orbit2d = solution2d.solutions[0].orbit;
-	double e = orbit2d.e;
-	double ta0 = solution2d.solutions[0].true_anomaly0;
-	double ta1 = solution2d.solutions[0].true_anomaly1;
-
-	double fpa0 = calc_orbit_flight_path_angle(e, ta0);
-	double fpa1 = calc_orbit_flight_path_angle(e, ta1);
-
-	double v0_mag = calc_orbital_speed(orbit2d, r0_mag);
-	double v1_mag = calc_orbital_speed(orbit2d, r1_mag);
-
-	Vector2 v0_2d = calc_vel_vec2(r0_mag, v0_mag, ta0, fpa0);
-	Vector2 v1_2d = calc_vel_vec2(r1_mag, v1_mag, ta1, fpa1);
-
-	// calculate RAAN, inclination and argument of periapsis
-	Vector3 inters_line = calc_intersecting_line_dir_plane3(p_0, p_T);
-	if(inters_line.y < 0) inters_line = scale_vec3(inters_line, -1); // for rotation of raan in clock-wise direction
-	Vector3 in_plane_up = cross_vec3(inters_line, norm_vector_plane3(p_T));    // 90° to intersecting line and norm vector of plane
-	if(in_plane_up.z < 0) in_plane_up = scale_vec3(in_plane_up, -1);   // this vector is always 90° before raan for prograde orbits
-	double raan = in_plane_up.x <= 0 ? angle_vec3_vec3(vec3(1,0,0), inters_line) : angle_vec3_vec3(vec3(1,0,0), inters_line) + M_PI;   // raan 90° behind in_plane_up
-
-	//double i = angle_plane_plane(p_T, p_0);   // can create angles greater than 90°
-	double i = angle_plane3_vec3(p_0, in_plane_up);   // also possible to get angle between p_0 and in_plane_up
-
-	double arg_peri = 2*M_PI - ta0;
-	if(raan < M_PI) {
-		if(r0.z >= 0) arg_peri += angle_vec3_vec3(inters_line, r0);
-		else arg_peri += 2*M_PI - angle_vec3_vec3(inters_line, r0);
-	} else {
-		if(r0.z <= 0) arg_peri += angle_vec3_vec3(inters_line, r0)+M_PI;
-		else arg_peri += M_PI - angle_vec3_vec3(inters_line, r0);
+	Lambert3Solutions solutions3d = {
+		.solutions = malloc(sizeof(Lambert3Solution) * solution2d.num_solutions),
+		.num_solutions = solution2d.num_solutions
+	};
+	for(int i = 0; i < solution2d.num_solutions; i++) {
+		solutions3d.solutions[i] = convert_lambert2_lambert3(solution2d.solutions[i], r0, r0_mag, r1, r1_mag);
 	}
 
 	free(solution2d.solutions);
-	return l3_sol;
+
+	return solutions3d;
+}
+
+
+double find_local_body_inertial_conj_opp(Vector3 r0_p, Body *body, double T0, double dt_guess, double min_dt, double max_dt, bool prograde, bool conj) {
+	double T1 = T0 + dt_guess/86400;
+	OSV osv_arr = body->orbit.cb->system->prop_method == ORB_ELEMENTS ?
+			   osv_from_elements(body->orbit, T1) :
+			   osv_from_ephem(body->ephem, body->num_ephems, T1, body->orbit.cb);
+	Vector3 r1_p = vec3(osv_arr.r.x, osv_arr.r.y, 0.0);
+
+	double dta_conj = angle_vec3_vec3(r0_p, r1_p);
+	if(cross_vec3(r0_p, r1_p).z > 0 == prograde) dta_conj = 2*M_PI-dta_conj;
+	double dta;
+	if(conj) dta = dta_conj;
+	else dta = dta_conj > M_PI ? dta_conj-M_PI : dta_conj+M_PI;
+
+	Orbit arr0 = constr_orbit_from_osv(osv_arr.r, osv_arr.v, body->orbit.cb);
+	double period_arr0 = calc_orbital_period(arr0);
+	double tpe_arr0 = calc_orbit_time_since_periapsis(arr0);
+
+	Orbit arr_opp = arr0; arr_opp.ta = pi_norm(arr_opp.ta+dta);
+	double dt = calc_orbit_time_since_periapsis(arr_opp)-tpe_arr0+dt_guess;
+	while(dt > max_dt) dt -= period_arr0;
+	while(dt < min_dt) dt += period_arr0;
+
+	if(dt > max_dt) printf("!!! INERTIAL OPPOSITION CALCULATION ERROR !!!\n");
+
+	return dt;
+}
+
+DataArray1 * get_body_inertial_opp_and_conj(Vector3 r0, Body *body, double T0, double min_dt, double max_dt) {
+	Vector3 r0_p = vec3(r0.x, r0.y, 0.0);
+
+	OSV osv_arr0 = body->orbit.cb->system->prop_method == ORB_ELEMENTS ?
+				   osv_from_elements(body->orbit, T0) :
+				   osv_from_ephem(body->ephem, body->num_ephems, T0, body->orbit.cb);
+	bool prograde = cross_vec3(osv_arr0.r, osv_arr0.v).z > 0;
+	Vector3 r1_p = vec3(osv_arr0.r.x, osv_arr0.r.y, 0.0);
+
+	double dta_conj = angle_vec3_vec3(r0_p, r1_p);
+	if(cross_vec3(r0_p, r1_p).z > 0 == prograde) dta_conj = 2*M_PI-dta_conj;
+	double dta_opp = dta_conj > M_PI ? dta_conj-M_PI : dta_conj+M_PI;
+
+	Orbit arr0 = constr_orbit_from_osv(osv_arr0.r, osv_arr0.v, body->orbit.cb);
+	double period_arr0 = calc_orbital_period(arr0);
+	double tpe_arr0 = calc_orbit_time_since_periapsis(arr0);
+
+	Orbit arr_conj = arr0; arr_conj.ta = pi_norm(arr_conj.ta+dta_conj);
+	Orbit arr_opp = arr0; arr_opp.ta = pi_norm(arr_opp.ta+dta_opp);
+	double dt_conj = calc_orbit_time_since_periapsis(arr_conj)-tpe_arr0-period_arr0;
+	double dt_opp = calc_orbit_time_since_periapsis(arr_opp)-tpe_arr0-period_arr0;
+
+	// have the first conjunction definitely before min_dt
+	while(dt_conj > min_dt-1.5*period_arr0) dt_conj -= period_arr0;
+	while(dt_opp > dt_conj) dt_opp -= period_arr0;
+	while(dt_conj < min_dt-1.5*period_arr0) dt_conj += period_arr0;
+	while(dt_opp < dt_conj) dt_opp += period_arr0;
+
+	DataArray1 *conj_opp_array = data_array1_create();
+
+	while(dt_conj <= max_dt+period_arr0*2 && dt_opp <= max_dt+period_arr0*2) {
+		dt_conj = find_local_body_inertial_conj_opp(r0_p, body, T0, dt_conj, dt_conj-period_arr0/4, dt_conj+period_arr0/4, prograde, true);
+		dt_opp = find_local_body_inertial_conj_opp(r0_p, body, T0, dt_opp, dt_opp-period_arr0/4, dt_opp+period_arr0/4, prograde, false);
+
+		data_array1_append_new(conj_opp_array, dt_conj);
+		data_array1_append_new(conj_opp_array, dt_opp);
+
+		if(dt_conj > max_dt || dt_opp > max_dt) break;
+
+		dt_conj += period_arr0;
+		dt_opp += period_arr0;
+	}
+
+	while(data_array1_get(conj_opp_array, 2) < min_dt) {
+		data_array1_remove_at_idx(conj_opp_array, 0);
+		data_array1_remove_at_idx(conj_opp_array, 0);
+	}
+
+	return conj_opp_array;
+}
+
+int find_viable_flybys_direct_transfer(struct ItinStep **new_steps, struct ItinStep *tf, OSV osv_dep, Body *next_body, double t0, double min_dt, double max_dt) {
+	int counter = 0;
+	double dt = min_dt;
+	double vinf = mag_vec3(subtract_vec3(tf->v_arr, tf->v_body));
+	CelestSystem *system = next_body->orbit.cb->system;
+
+	DataArray2 *data = data_array2_create();
+
+	int right_side = 0;
+	for(int i = 0; i < 100; i++) {
+		double t1 = t0 + dt;
+
+		OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
+				osv_from_elements(next_body->orbit, t1/86400) :
+				osv_from_ephem(next_body->ephem, next_body->num_ephems, t1/86400, system->cb);
+
+		// Lambert3Solutions new_transfers = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, 0, 0, true, false, true, false);
+		// if(new_transfers.num_solutions == 0) return counter;
+		// Lambert3Solution new_transfer = new_transfers.solutions[0];
+		Lambert3 lam3_sol = calc_lambert3(osv_dep.r, osv_arr.r, dt, system->cb);
+		Vector3 v_dep = subtract_vec3(lam3_sol.v0, tf->v_body);
+		double diff_vinf = mag_vec3(v_dep) - vinf;
+
+		if(fabs(diff_vinf) < 1) {
+			// if(get_flyby_periapsis(tf->v_arr, new_transfer.v0, tf->v_body, tf->body) > altatmo2radius(tf->body, 10e3)) {	// +10e3 to avoid precision errors when checking for fly-by viability later on
+
+				new_steps[counter] = (struct ItinStep*) malloc(sizeof(struct ItinStep));
+				new_steps[counter]->body = next_body;
+				new_steps[counter]->date = t1/86400;
+				new_steps[counter]->r = osv_arr.r;
+				new_steps[counter]->v_dep = lam3_sol.v0;
+				new_steps[counter]->v_arr = lam3_sol.v1;
+				new_steps[counter]->v_body = osv_arr.v;
+				new_steps[counter]->num_next_nodes = 0;
+				new_steps[counter]->prev = tf;
+				new_steps[counter]->next = NULL;
+				counter++;
+			// }
+
+			if(right_side) break;
+			right_side = 1;
+		}
+
+
+		data_array2_insert_new(data, vec2(dt, diff_vinf));
+
+		if(!can_be_negative_monot_deriv(data)) break;
+		if(i == 0) dt = max_dt;
+		else dt = root_finder_single_minimum_func_next_x(data, !right_side, 0.1, 1e-6);
+		if(isnan(dt) || isinf(dt)) {
+			if(right_side) break;
+			right_side = 1;
+			dt = root_finder_single_minimum_func_next_x(data, !right_side, 0.1, 1e-6);
+			if(isnan(dt) || isinf(dt)) break;
+		}
+	}
+
+	data_array2_free(data);
+
+	return counter;
+}
+
+bool insert_viable_flybys_waiting_orbits_point(struct ItinStep *tf, OSV osv_dep, Body *next_body, double t0, double dt, double vinf, int waiting_orbits, DataArray2 *dvdiff_left, DataArray2 *dvdiff_right, DataArray2 *sma_left, DataArray2 *sma_right) {
+	CelestSystem *system = next_body->orbit.cb->system;
+	double t1 = t0 + dt;
+
+	OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
+			osv_from_elements(next_body->orbit, t1/86400) :
+			osv_from_ephem(next_body->ephem, next_body->num_ephems, t1/86400, system->cb);
+
+	Lambert3Solutions new_transfers = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, waiting_orbits, waiting_orbits, true, true, true, false);
+	if(new_transfers.num_solutions == 0) return false;
+
+	Lambert3Solution left_transfer = new_transfers.solutions[0];
+	Lambert3Solution right_transfer = new_transfers.solutions[1];
+
+	Vector3 v_dep_left = subtract_vec3(left_transfer.v0, tf->v_body);
+	Vector3 v_dep_right = subtract_vec3(right_transfer.v0, tf->v_body);
+	double diff_vinf_left = mag_vec3(v_dep_left) - vinf;
+	double diff_vinf_right = mag_vec3(v_dep_right) - vinf;
+	free(new_transfers.solutions);
+	data_array2_insert_new(dvdiff_left, vec2(dt/86400, diff_vinf_left));
+	data_array2_insert_new(dvdiff_right, vec2(dt/86400, diff_vinf_right));
+	if(sma_left)
+		data_array2_insert_new(sma_left, vec2(dt/86400, left_transfer.orbit.a*1e-7));
+	if(sma_right)
+		data_array2_insert_new(sma_right, vec2(dt/86400, right_transfer.orbit.a*1e-7));
+
+	return true;
+}
+
+double find_viable_flybys_waiting_orbits_branch_edge(struct ItinStep *tf, OSV osv_dep, Body *next_body, double t0, double min_dt, double max_dt, bool left_branch, double vinf, int waiting_orbits, DataArray2 *dvdiff_left, DataArray2 *dvdiff_right, DataArray2 *sma_left, DataArray2 *sma_right) {
+	double dt_diff = max_dt-min_dt;
+	double min_dt_diff = dt_diff*1e-3;
+	while(dt_diff > min_dt_diff) {
+		double dt = (min_dt+max_dt)/2;
+		bool valid = insert_viable_flybys_waiting_orbits_point(tf, osv_dep, next_body, t0, dt, vinf, waiting_orbits, dvdiff_left, dvdiff_right, sma_left, sma_right);
+
+		if(valid == left_branch) min_dt = dt;
+		else max_dt = dt;
+
+		dt_diff = max_dt-min_dt;
+	}
+
+	return left_branch ? min_dt : max_dt;
+}
+
+
+
+int find_branch_viable_flybys_waiting_orbits(struct ItinStep **new_steps, struct ItinStep *tf, OSV osv_dep, Body *next_body, double t0, double vinf, int waiting_orbits, DataArray2 *dvdiff_left, DataArray2 *dvdiff_right, int counter) {
+	double min_dt = data_array2_get(dvdiff_left, 0).x;
+	double max_dt = data_array2_get(dvdiff_left, -1).x;
+
+	double dt_diff = max_dt-min_dt;
+
+	insert_viable_flybys_waiting_orbits_point(tf, osv_dep, next_body, t0, min_dt+dt_diff*1e-4, vinf, waiting_orbits, dvdiff_left, dvdiff_right, NULL, NULL);
+	insert_viable_flybys_waiting_orbits_point(tf, osv_dep, next_body, t0, max_dt-dt_diff*1e-4, vinf, waiting_orbits, dvdiff_left, dvdiff_right, NULL, NULL);
+
+	double dt = min_dt;
+	CelestSystem *system = next_body->orbit.cb->system;
+
+	int p = 0;
+
+	for(int c = 0; c < 4; c++) {
+		bool lambert_left = c < 2;
+		bool root_left = c%2 == 0;
+
+		for(int i = 0; i < 100; i++) {
+			p++;
+			DataArray2 *data = lambert_left ? dvdiff_left : dvdiff_right;
+			if(!can_be_negative_monot_deriv(data)) break;
+			dt = root_finder_single_minimum_func_next_x(data, root_left, 0.1, 1e-6)*86400;
+			if(isnan(dt) || isinf(dt)) break;
+
+			double t1 = t0 + dt;
+
+			OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
+					osv_from_elements(next_body->orbit, t1/86400) :
+					osv_from_ephem(next_body->ephem, next_body->num_ephems, t1/86400, system->cb);
+
+			Lambert3Solutions new_transfers = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, waiting_orbits, waiting_orbits, true, true, true, false);
+			if(new_transfers.num_solutions == 0) break;
+			Lambert3Solution left_transfer = new_transfers.solutions[0];
+			Lambert3Solution right_transfer = new_transfers.solutions[1];
+
+			Vector3 v_dep_left = subtract_vec3(left_transfer.v0, tf->v_body);
+			Vector3 v_dep_right = subtract_vec3(right_transfer.v0, tf->v_body);
+			double diff_vinf_left = mag_vec3(v_dep_left) - vinf;
+			double diff_vinf_right = mag_vec3(v_dep_right) - vinf;
+			free(new_transfers.solutions);
+
+			if(fabs(lambert_left ? diff_vinf_left : diff_vinf_right) < 1) {
+				// if(get_flyby_periapsis(tf->v_arr, new_transfer.v0, tf->v_body, tf->body) > altatmo2radius(tf->body, 10e3)) {	// +10e3 to avoid precision errors when checking for fly-by viability later on
+
+				new_steps[counter] = (struct ItinStep*) malloc(sizeof(struct ItinStep));
+				new_steps[counter]->body = next_body;
+				new_steps[counter]->date = t1/86400;
+				new_steps[counter]->r = osv_arr.r;
+				new_steps[counter]->v_dep = lambert_left ? left_transfer.v0 : right_transfer.v0;
+				new_steps[counter]->v_arr = lambert_left ? left_transfer.v1 : right_transfer.v1;
+				new_steps[counter]->v_body = osv_arr.v;
+				new_steps[counter]->num_next_nodes = 0;
+				new_steps[counter]->prev = tf;
+				new_steps[counter]->next = NULL;
+				counter++;
+				// }
+
+				data_array2_insert_new(dvdiff_left, vec2(dt/86400, diff_vinf_left));
+				data_array2_insert_new(dvdiff_right, vec2(dt/86400, diff_vinf_right));
+				break;
+			}
+
+			data_array2_insert_new(dvdiff_left, vec2(dt/86400, diff_vinf_left));
+			data_array2_insert_new(dvdiff_right, vec2(dt/86400, diff_vinf_right));
+		}
+	}
+
+	return counter;
+}
+
+
+int find_section_viable_flybys_waiting_orbits(struct ItinStep **new_steps, struct ItinStep *tf, OSV osv_dep, Body *next_body, double t0, double min_dt, double max_dt, double vinf, int waiting_orbits, DataArray2 *dvdiff_left, DataArray2 *dvdiff_right) {
+	int counter = 0;
+	double dt_diff = max_dt-min_dt;
+
+	insert_viable_flybys_waiting_orbits_point(tf, osv_dep, next_body, t0, min_dt+dt_diff*1e-4, vinf, waiting_orbits, dvdiff_left, dvdiff_right, NULL, NULL);
+	insert_viable_flybys_waiting_orbits_point(tf, osv_dep, next_body, t0, max_dt-dt_diff*1e-4, vinf, waiting_orbits, dvdiff_left, dvdiff_right, NULL, NULL);
+
+
+	double dt = min_dt;
+	CelestSystem *system = next_body->orbit.cb->system;
+
+	int p = 0;
+
+	for(int c = 0; c < 4; c++) {
+		bool lambert_left = c < 2;
+		bool root_left = c%2 == 0;
+
+		for(int i = 0; i < 100; i++) {
+			p++;
+			DataArray2 *data = lambert_left ? dvdiff_left : dvdiff_right;
+			if(!can_be_negative_monot_deriv(data)) break;
+			dt = root_finder_single_minimum_func_next_x(data, root_left, 0.1, 1e-6)*86400;
+			if(isnan(dt) || isinf(dt)) break;
+
+			double t1 = t0 + dt;
+
+			OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
+					osv_from_elements(next_body->orbit, t1/86400) :
+					osv_from_ephem(next_body->ephem, next_body->num_ephems, t1/86400, system->cb);
+
+			Lambert3Solutions new_transfers = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, waiting_orbits, waiting_orbits, true, true, true, false);
+
+			if(new_transfers.num_solutions == 0) {
+				data_array2_insert_new(dvdiff_left, vec2(dt/86400, NAN));
+				data_array2_insert_new(dvdiff_right, vec2(dt/86400, NAN));
+
+				int left_last_idx = -1, right_first_idx = -1;
+				for(int j = 1; j < data_array2_size(dvdiff_left); j++) {
+					if(isnan(data_array2_get(dvdiff_left, j).y) && left_last_idx < 0) left_last_idx = j-1;
+					if(isnan(data_array2_get(dvdiff_left, j-1).y)) right_first_idx = j;
+				}
+
+				DataArray2 *dvdiff_left_branchleft = data_array2_slice(dvdiff_left, 0, left_last_idx);
+				DataArray2 *dvdiff_left_branchright = data_array2_slice(dvdiff_left, right_first_idx, -1);
+				DataArray2 *dvdiff_right_branchleft = data_array2_slice(dvdiff_right, 0, left_last_idx);
+				DataArray2 *dvdiff_right_branchright = data_array2_slice(dvdiff_right, right_first_idx, -1);
+
+				find_viable_flybys_waiting_orbits_branch_edge(tf, osv_dep, next_body, t0, data_array2_get(dvdiff_left_branchleft, -1).x*86400, dt, true, vinf, waiting_orbits, dvdiff_left_branchleft, dvdiff_right_branchleft, NULL, NULL);
+				find_viable_flybys_waiting_orbits_branch_edge(tf, osv_dep, next_body, t0, dt, data_array2_get(dvdiff_left_branchright, 0).x*86400, false, vinf, waiting_orbits, dvdiff_left_branchright, dvdiff_right_branchright, NULL, NULL);
+
+				int counter_left = find_branch_viable_flybys_waiting_orbits(new_steps, tf, osv_dep, next_body, t0, vinf, waiting_orbits, dvdiff_left_branchleft, dvdiff_right_branchleft, 0);
+				counter = find_branch_viable_flybys_waiting_orbits(new_steps, tf, osv_dep, next_body, t0, vinf, waiting_orbits, dvdiff_left_branchright, dvdiff_right_branchright, counter_left);
+
+				free(dvdiff_left);
+				free(dvdiff_right);
+				dvdiff_left = data_array2_concat(dvdiff_left_branchleft, dvdiff_left_branchright, true);
+				dvdiff_right = data_array2_concat(dvdiff_right_branchleft, dvdiff_right_branchright, true);
+				return counter;
+			}
+
+			Lambert3Solution left_transfer = new_transfers.solutions[0];
+			Lambert3Solution right_transfer = new_transfers.solutions[1];
+
+			Vector3 v_dep_left = subtract_vec3(left_transfer.v0, tf->v_body);
+			Vector3 v_dep_right = subtract_vec3(right_transfer.v0, tf->v_body);
+			double diff_vinf_left = mag_vec3(v_dep_left) - vinf;
+			double diff_vinf_right = mag_vec3(v_dep_right) - vinf;
+			free(new_transfers.solutions);
+
+			if(fabs(lambert_left ? diff_vinf_left : diff_vinf_right) < 1) {
+				// if(get_flyby_periapsis(tf->v_arr, new_transfer.v0, tf->v_body, tf->body) > altatmo2radius(tf->body, 10e3)) {	// +10e3 to avoid precision errors when checking for fly-by viability later on
+
+				new_steps[counter] = (struct ItinStep*) malloc(sizeof(struct ItinStep));
+				new_steps[counter]->body = next_body;
+				new_steps[counter]->date = t1/86400;
+				new_steps[counter]->r = osv_arr.r;
+				new_steps[counter]->v_dep = lambert_left ? left_transfer.v0 : right_transfer.v0;
+				new_steps[counter]->v_arr = lambert_left ? left_transfer.v1 : right_transfer.v1;
+				new_steps[counter]->v_body = osv_arr.v;
+				new_steps[counter]->num_next_nodes = 0;
+				new_steps[counter]->prev = tf;
+				new_steps[counter]->next = NULL;
+				counter++;
+				// }
+
+				data_array2_insert_new(dvdiff_left, vec2(dt/86400, diff_vinf_left));
+				data_array2_insert_new(dvdiff_right, vec2(dt/86400, diff_vinf_right));
+				break;
+			}
+
+			data_array2_insert_new(dvdiff_left, vec2(dt/86400, diff_vinf_left));
+			data_array2_insert_new(dvdiff_right, vec2(dt/86400, diff_vinf_right));
+		}
+	}
+
+	return counter;
+}
+
+
+
+int find_viable_flybys_waiting_orbits(struct ItinStep **new_steps, struct ItinStep *tf, OSV osv_dep, Body *next_body, double t0, double min_dt, double max_dt, int waiting_orbits) {
+	int counter = 0;
+	double dt_diff = max_dt-min_dt;
+	// make sure to be on correct side of opp and conj
+	min_dt += dt_diff*1e-3;
+	max_dt -= dt_diff*1e-3;
+	double vinf = mag_vec3(subtract_vec3(tf->v_arr, tf->v_body));
+
+	DataArray2 *dvdiff_left = data_array2_create();
+	DataArray2 *dvdiff_right = data_array2_create();
+	DataArray2 *sma_left = data_array2_create();
+	DataArray2 *sma_right = data_array2_create();
+
+	bool has_left_branch = insert_viable_flybys_waiting_orbits_point(tf, osv_dep, next_body, t0, min_dt, vinf, waiting_orbits, dvdiff_left, dvdiff_right, sma_left, sma_right);
+	bool has_right_branch = insert_viable_flybys_waiting_orbits_point(tf, osv_dep, next_body, t0, max_dt, vinf, waiting_orbits, dvdiff_left, dvdiff_right, sma_left, sma_right);
+
+	if(!has_left_branch && !has_right_branch) {
+		data_array2_free(dvdiff_left);
+		data_array2_free(dvdiff_right);
+		data_array2_free(sma_left);
+		data_array2_free(sma_right);
+		return 0;
+	}
+
+	if(has_left_branch != has_right_branch) {
+		find_viable_flybys_waiting_orbits_branch_edge(tf, osv_dep, next_body, t0, min_dt, max_dt, has_left_branch, vinf, waiting_orbits, dvdiff_left, dvdiff_right, sma_left, sma_right);
+		counter = find_branch_viable_flybys_waiting_orbits(new_steps, tf, osv_dep, next_body, t0, vinf, waiting_orbits, dvdiff_left, dvdiff_right, 0);
+	} else {
+		counter = find_section_viable_flybys_waiting_orbits(new_steps, tf, osv_dep, next_body, t0, min_dt, max_dt, vinf, waiting_orbits, dvdiff_left, dvdiff_right);
+	}
+
+	if(counter > 0) {
+		if(tf->num_next_nodes == 0) tf->next = (struct ItinStep **) malloc(counter * sizeof(struct ItinStep *));
+		else {
+			struct ItinStep ** new_next = realloc(tf->next, (counter+tf->num_next_nodes) * sizeof(struct ItinStep *));
+			if(new_next == NULL) {
+				printf("\nERROR WHILE REALLOCATING ITINERARIES DURING TRANSFER CALCULATION!!!\n");
+				return 0;
+			}
+			tf->next = new_next;
+		}
+		for(int i = 0; i < counter; i++) tf->next[tf->num_next_nodes++] = new_steps[i];
+	}
+	return counter;
+}
+
+void find_viable_flybys_adv(struct ItinStep *tf, Body *next_body, double T0, double min_dt, double max_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_left_branch, bool check_right_branch, bool check_prograde, bool check_retrograde) {
+	OSV osv_dep = {tf->r, tf->v_body};
+	CelestSystem *system = next_body->orbit.cb->system;
+	OSV osv_arr0 = system->prop_method == ORB_ELEMENTS ?
+				   osv_from_elements(next_body->orbit, tf->date) :
+				   osv_from_ephem(next_body->ephem, next_body->num_ephems, tf->date, system->cb);
+	double next_conjunction_dt, next_opposition_dt;
+	calc_time_to_next_conjunction_and_opposition(osv_dep.r, osv_arr0, system->cb, &next_conjunction_dt, &next_opposition_dt);
+
+	DataArray1 *conj_opp_arr = get_body_inertial_opp_and_conj(osv_dep.r, next_body, T0, min_dt, max_dt);
+
+	int max_number_new_steps = 100;
+	struct ItinStep *all_new_steps[max_number_new_steps];
+	int counter = 0;
+
+	for(int i = 0; i < data_array1_size(conj_opp_arr)-1 && counter < max_number_new_steps; i++) {
+		double dt0 = data_array1_get(conj_opp_arr, i);
+		double dt1 = data_array1_get(conj_opp_arr, i+1);
+
+		if(dt1 < min_dt) continue;
+		if(dt0 > max_dt) break;
+		if(dt0 < min_dt) dt0 = min_dt;
+		if(dt1 > max_dt) dt1 = max_dt;
+
+		for(int wo = min_waiting_orbits; wo <= max_waiting_orbits; wo++) {
+			struct ItinStep *new_steps[8];
+			int num_new_steps = 0;
+
+			if(wo == 0) num_new_steps = find_viable_flybys_direct_transfer(new_steps, tf, osv_dep, next_body, T0*86400, dt0, dt1);
+			else num_new_steps = find_viable_flybys_waiting_orbits(new_steps, tf, osv_dep, next_body, T0*86400, dt0, dt1, wo);
+
+			for(int j = 0; j < num_new_steps; j++) {
+				if(counter < max_number_new_steps) all_new_steps[counter++] = new_steps[j];
+				else free(new_steps[j]);
+			}
+		}
+	}
+
+	if(counter > 0) {
+		if(tf->num_next_nodes == 0) tf->next = (struct ItinStep **) malloc(counter * sizeof(struct ItinStep *));
+		else {
+			struct ItinStep ** new_next = realloc(tf->next, (counter+tf->num_next_nodes) * sizeof(struct ItinStep *));
+			if(new_next == NULL) {
+				printf("\nERROR WHILE REALLOCATING ITINERARIES DURING TRANSFER CALCULATION!!!\n");
+				return;
+			}
+			tf->next = new_next;
+		}
+		for(int i = 0; i < counter; i++) tf->next[tf->num_next_nodes++] = all_new_steps[i];
+	}
+}
+
+
+void find_viable_flybys_adv_(struct ItinStep *tf, CelestSystem *system, Body *next_body, double min_dt, double max_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_left_branch, bool check_right_branch, bool check_prograde, bool check_retrograde) {
+	OSV osv_dep = {tf->r, tf->v_body};
+	OSV osv_arr0 = system->prop_method == ORB_ELEMENTS ?
+				   osv_from_elements(next_body->orbit, tf->date) :
+				   osv_from_ephem(next_body->ephem, next_body->num_ephems, tf->date, system->cb);
+	double next_conjunction_dt, next_opposition_dt;
+	calc_time_to_next_conjunction_and_opposition(osv_dep.r, osv_arr0, system->cb, &next_conjunction_dt, &next_opposition_dt);
+	Orbit arr0 = constr_orbit_from_osv(osv_arr0.r, osv_arr0.v, system->cb);
+	double period_arr0 = calc_orbital_period(arr0);
+
+	double dt0, dt1;
+	bool conjunction_is_left;
+	if(next_conjunction_dt < next_opposition_dt) {
+		dt0 = next_opposition_dt - period_arr0;
+		dt1 = next_conjunction_dt;
+		conjunction_is_left = false;
+	} else {
+		dt0 = next_conjunction_dt - period_arr0;
+		dt1 = next_opposition_dt;
+		conjunction_is_left = true;
+	}
+
+	int num_groups = max_waiting_orbits - min_waiting_orbits + 1;
+	if(check_left_branch && check_right_branch) num_groups *= 2;
+	if(check_prograde && check_retrograde) num_groups *= 2;
+
+	// x: dt, y: diff_vinf
+	DataArray2 **dt_diffvinf = malloc(sizeof(DataArray2 *) * num_groups);
+	for(int i = 0; i < num_groups; i++) dt_diffvinf[i] = data_array2_create();
+	DataArray2 *data = data_array2_create();
+
+	int max_new_steps = 100;
+	struct ItinStep *new_steps[max_new_steps];
+	int counter = 0;
+
+	double t0 = tf->date;
+	double last_dt, dt, t1, diff_vinf;
+
+	Vector3 v_init = subtract_vec3(tf->v_arr, tf->v_body);
+
+
+	while(dt0 < max_dt && counter < max_new_steps) {
+		bool left_side = true;
+
+		for(int wo = 0; wo < max_waiting_orbits; wo++) {
+			for(int i = 0; i < 100; i++) {
+				if(i == 0) dt = dt0;
+				if(dt < min_dt) dt = min_dt;
+				if(dt > max_dt) dt = max_dt;
+
+				t1 = t0 + dt / 86400;
+
+				OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
+						osv_from_elements(next_body->orbit, t1) :
+						osv_from_ephem(next_body->ephem, next_body->num_ephems, t1, system->cb);
+
+				Lambert3Solutions l3_sols = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, wo, max_waiting_orbits, check_left_branch, check_right_branch, check_prograde, check_retrograde);
+
+				for(int j = 0; j < l3_sols.num_solutions; j++) {
+					Lambert3Solution l3_sol = l3_sols.solutions[i];
+
+					Vector3 v_dep = subtract_vec3(l3_sol.v0, tf->v_body);
+					diff_vinf = mag_vec3(v_dep) - mag_vec3(v_init);
+				}
+			}
+		}
+	}
+
+	while(dt0 < max_dt && counter < max_new_steps) {
+		int right_side = 0;	// 0 = left, 1 = right
+
+		for(int i = 0; i < 100; i++) {
+			if(i == 0) dt = dt0;
+			if(dt < min_dt) dt = min_dt;
+			if(dt > max_dt) dt = max_dt;
+
+			t1 = t0 + dt / 86400;
+
+			OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
+					osv_from_elements(next_body->orbit, t1) :
+					osv_from_ephem(next_body->ephem, next_body->num_ephems, t1, system->cb);
+
+			Lambert3 new_transfer = calc_lambert3(osv_dep.r, osv_arr.r, dt, system->cb);
+			Vector3 v_dep = subtract_vec3(new_transfer.v0, tf->v_body);
+			diff_vinf = mag_vec3(v_dep) - mag_vec3(v_init);
+
+			if(fabs(diff_vinf) < 1) {
+				if(get_flyby_periapsis(tf->v_arr, new_transfer.v0, tf->v_body, tf->body) > altatmo2radius(tf->body, 10e3)) {	// +10e3 to avoid precision errors when checking for fly-by viability later on
+					new_steps[counter] = (struct ItinStep*) malloc(sizeof(struct ItinStep));
+					new_steps[counter]->body = next_body;
+					new_steps[counter]->date = t1;
+					new_steps[counter]->r = osv_arr.r;
+					new_steps[counter]->v_dep = new_transfer.v0;
+					new_steps[counter]->v_arr = new_transfer.v1;
+					new_steps[counter]->v_body = osv_arr.v;
+					new_steps[counter]->num_next_nodes = 0;
+					new_steps[counter]->prev = tf;
+					new_steps[counter]->next = NULL;
+					counter++;
+				}
+
+				if(!right_side) right_side = 1;
+				else break;
+			}
+
+
+			data_array2_insert_new(data, vec2(dt, diff_vinf));
+
+			if(!can_be_negative_monot_deriv(data)) break;
+			last_dt = dt;
+			if(i == 0) dt = dt1;
+			else dt = root_finder_monot_deriv_next_x(data, right_side ? 1 : 0);
+			if(i > 3 && dt == last_dt) break;	// step size 0 (imprecision)
+			if(isnan(dt) || isinf(dt)) break;
+		}
+
+		data_array2_clear(data);
+
+		double temp = dt1;
+		dt1 = dt0 + period_arr0;
+		dt0 = temp;
+	}
+
+	data_array2_free(data);
+
+	if(counter > 0) {
+		if(tf->num_next_nodes == 0) tf->next = (struct ItinStep **) malloc(counter * sizeof(struct ItinStep *));
+		else {
+			struct ItinStep ** new_next = realloc(tf->next, (counter+tf->num_next_nodes) * sizeof(struct ItinStep *));
+			if(new_next == NULL) {
+				printf("\nERROR WHILE REALLOCATING ITINERARIES DURING TRANSFER CALCULATION!!!\n");
+				return;
+			}
+			tf->next = new_next;
+		}
+		for(int i = 0; i < counter; i++) tf->next[i+tf->num_next_nodes] = new_steps[i];
+
+		tf->num_next_nodes += counter;
+	}
 }
 
 
 G_MODULE_EXPORT void on_calc_ir() {
 	Body *body0 = get_body_by_name("Earth", ir_system);
-	Body *body1 = get_body_by_name("Venus", ir_system);
+	Body *body1 = get_body_by_name("Mars", ir_system);
 
-	t0 = convert_date_JD((Datetime){1950, 1, 1, 0, 0, 0, DATE_ISO});
-	double target_dt = 90*86400;
-	t1 = t0 + target_dt;
-
-	OSV osv0 = osv_from_ephem(body0->ephem, body0->num_ephems, t0, ir_system->cb);
-	OSV osv1 = osv_from_ephem(body1->ephem, body1->num_ephems, t1, ir_system->cb);
-
-
-	Lambert3 l3_sol = calc_lambert3_adv(osv0.r, osv1.r, target_dt, ir_system->cb, num_orbits>0);
-
-	OSV osv1_ = propagate_osv_time((OSV) {l3_sol.r0, l3_sol.v0}, ir_system->cb, target_dt);
-	print_vec3(osv1_.r);
-	print_vec3(osv1.r);
-
-	print_vec3(scale_vec3(subtract_vec3(osv1.r, osv1_.r), 1e-6));
-
-	struct ItinStep *s = &step[num_orbits++];
-	s->r = l3_sol.r0;
-	s->v_dep = l3_sol.v0;
-	s->date = target_dt/86400;
-
-	update_ir_system_view();
-	return;
-
-
-
-	Body *body = get_body_by_name("Earth", ir_system);
-	double r0 = 80e6;
-	double r1 = 30e6;
-	double delta_ta = deg2rad(80);
-
-
-	// cam0->pos = vec3(1, 0, r0>r1 ? r0 : r1);
-	// cam0->pos.z *= 10;
-	// camera_look_to_center(cam0);
-	// cam1->pos = vec3(1, 0, r0>r1 ? r0 : r1);
-	// cam1->pos.z *= 10;
-	// camera_look_to_center(cam1);
-
-	// Orbit orbit0 = constr_orbit_from_elements(r0, 0, 0, 0, 0, 0, body);
-	// double v0 = calc_orbital_speed(orbit0, r0);
-	//
-	// Vector2 limit_ta = departure_true_anomaly_at_max_dt2(r0, r1, delta_ta);
-	// double min_ta0 = r0 > r1 ? limit_ta.x : limit_ta.y;
-	// double max_ta0 = r0 > r1 ? limit_ta.y : limit_ta.x;
-	//
-	// if(min_ta0 > max_ta0) min_ta0 -= 2*M_PI;
-	//
-	// printf("%f   %f\n", rad2deg(min_ta0), rad2deg(max_ta0));
-	//
-	// DataArray2 *dt = data_array2_create();
-	// DataArray2 *a = data_array2_create();
-	// DataArray2 *e = data_array2_create();
-	// DataArray2 *p = data_array2_create();
-	// DataArray2 *dT = data_array2_create();
-	// DataArray2 *dTT = data_array2_create();
-	// DataArray2 *dTTT = data_array2_create();
-	// DataArray2 *v = data_array2_create();
-	//
-	//
-	// int num_steps = 1000;
-	// for(int i = 0; i <= num_steps-1; i++) {
-	// 	double ta0 = min_ta0 + (max_ta0-min_ta0)*((double)i/num_steps);
-	// 	Orbit orbit = lambert_step(r0, r1, ta0, delta_ta, body);
-	//
-	// 	data_array2_append_new(e, vec2(rad2deg(ta0), orbit.e));
-	// 	if(orbit.e < 0 || orbit.arg_peri <= 0 || isnan(orbit.arg_peri) || orbit.raan > 1e10) continue;
-	//
-	// 	double T = orbit.raan;
-	// 	double dt_ = orbit.arg_peri;
-	//
-	// 	data_array2_append_new(dt, vec2(rad2deg(ta0), dt_/(60*60)));
-	// 	data_array2_append_new(a, vec2(rad2deg(ta0), orbit.a));
-	// 	data_array2_append_new(dT, vec2(rad2deg(ta0), (dt_+T)/60/60));
-	// 	data_array2_append_new(dTT, vec2(rad2deg(ta0), (dt_+T+T)/60/60));
-	// 	data_array2_append_new(dTTT, vec2(rad2deg(ta0), (dt_+T+T+T)/60/60));
-	// 	data_array2_append_new(p, vec2(rad2deg(ta0), T/60/60));
-	//
-	// 	OSV osv1 = osv_from_orbit(orbit);
-	// 	Vector3 v0_ = scale_vec3(cross_vec3(vec3(0,0,1), norm_vec3(osv1.r)), v0);
-	// 	double vinf = mag_vec3(subtract_vec3(osv1.v, v0_));
-	//
-	// 	data_array2_append_new(v, vec2(rad2deg(ta0), vinf));
-	// }
-	//
-	// plot_data2(ir_coord_sys0, p, CS_AXIS_NUMBER, CS_AXIS_NUMBER, true);
-	// plot_data2(ir_coord_sys0, dt, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-	// plot_data2(ir_coord_sys0, dT, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-	// plot_data2(ir_coord_sys0, dTT, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-	// plot_data2(ir_coord_sys0, dTTT, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-	// plot_data2(ir_coord_sys1, v, CS_AXIS_NUMBER, CS_AXIS_NUMBER, true);
-	//
-	// return;
-
-	TimingMeasurements tm = init_timing_measurements();
-
-
-	TOTAL_NUM_OF_ITERATIONS = 0;
-	target_dt = 80*60*60;
-	int num_orbits = 0;
-
-	start_time_measurement(&tm);
-	for(int i = 0; i < 1; i++) {
-		Lambert2 lambert_sol = lambert_solve(r0, r1, delta_ta, target_dt, i, false, body);
-		if(lambert_sol.success != LAMBERT_SUCCESS) break;
-		lambert_sol.orbit.arg_peri = -lambert_sol.true_anomaly0;
-		// draw_body(cam1, body->system, body, 0);
-		// cairo_set_source_rgb(cam1->screen->static_layer.cr, 0.0, 1.0, 0.0);
-		// draw_orbit(cam1, lambert_sol.orbit);
-		num_orbits++;
-
-		if(i == 0) continue;
-
-		lambert_sol = lambert_solve(r0, r1, delta_ta, target_dt, i, true, body);
-		if(lambert_sol.success != LAMBERT_SUCCESS) break;
-		lambert_sol.orbit.arg_peri = -lambert_sol.true_anomaly0;
-		// draw_body(cam1, body->system, body, 0);
-		// cairo_set_source_rgb(cam1->screen->static_layer.cr, 0.0, 1.0, 1.0);
-		// draw_orbit(cam1, lambert_sol.orbit);
-		num_orbits++;
-	}
-
-	delta_ta = 2*M_PI-delta_ta;
-
-	for(int i = 0; i < 0; i++) {
-		Lambert2 lambert_sol = lambert_solve(r0, r1, delta_ta, target_dt, i, false, body);
-		if(lambert_sol.success != LAMBERT_SUCCESS) break;
-		lambert_sol.orbit.arg_peri = -lambert_sol.true_anomaly0;
-		lambert_sol.orbit.i = M_PI-lambert_sol.orbit.i;
-		// draw_body(cam1, body->system, body, 0);
-		// cairo_set_source_rgb(cam1->screen->static_layer.cr, 1.0, 0.0, 0.0);
-		// draw_orbit(cam1, lambert_sol.orbit);
-		num_orbits++;
-
-		if(i == 0) continue;
-
-		lambert_sol = lambert_solve(r0, r1, delta_ta, target_dt, i, true, body);
-		if(lambert_sol.success != LAMBERT_SUCCESS) break;
-		lambert_sol.orbit.arg_peri = -lambert_sol.true_anomaly0;
-		lambert_sol.orbit.i = M_PI-lambert_sol.orbit.i;
-		// draw_body(cam1, body->system, body, 0);
-		// cairo_set_source_rgb(cam1->screen->static_layer.cr, 1.0, 0.0, 0.5);
-		// draw_orbit(cam1, lambert_sol.orbit);
-		num_orbits++;
-	}
-	end_time_measurement(&tm, "sol");
-
-	printf("# of orbits: %d\n", num_orbits);
-	printf("# of iterations: %d\n", TOTAL_NUM_OF_ITERATIONS);
-
-	// draw_camera_image(cam1);
-
-	printf("------------------------------\n");
-	TOTAL_NUM_OF_ITERATIONS = 0;
-	delta_ta = 2*M_PI-delta_ta;
-
-	start_time_measurement(&tm);
-	LambertSolutions sols = lambert_solve_adv(r0, r1, delta_ta, target_dt, 0, 100, true, true, true, true, body);
-	end_time_measurement(&tm, "sol_new");
+	char *string;
+	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindepdate));
+	double t0 = convert_date_JD(date_from_string(string, DATE_ISO));
+	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdv));
+	double target_vinf = strtod(string, NULL);
+	// t0 = convert_date_JD((Datetime){1950, 1, 1, 0, 0, 0, DATE_ISO});
+	double target_dt = 500*86400;
 
 	int max_waiting_orbits = 10;
 	DataArray2 *arrays[max_waiting_orbits*10];
@@ -1439,56 +1887,106 @@ G_MODULE_EXPORT void on_calc_ir() {
 		arrays[i] = data_array2_create();
 	}
 
-	Orbit orbit0 = constr_orbit_from_elements(r0, 0, 0, 0, 0, 0, body);
-	double v0 = calc_orbital_speed(orbit0, r0);
-	for(int i = 0; i < 2000; i++) {
-		target_dt = (i+1)*6*60;
-		printf("i: %d\n", i);
-		sols = lambert_solve_adv(r0, r1, delta_ta, target_dt, 0, max_waiting_orbits, true, true, true, true, body);
+	DataArray2 *eccs = data_array2_create();
 
-		for(int j = 0; j < sols.num_solutions; j++) {
-			OSV osv1 = osv_from_orbit(sols.solutions[j].orbit);
-			Vector3 v0_ = scale_vec3(cross_vec3(vec3(0,0,1), norm_vec3(osv1.r)), v0);
-			double vinf = mag_vec3(subtract_vec3(osv1.v, v0_));
+	OSV osv0 = osv_from_ephem(body0->ephem, body0->num_ephems, t0, ir_system->cb);
+	DataArray1 *conj_opp_arr = get_body_inertial_opp_and_conj(osv0.r, body1, t0, 150*86400, 700*86400);
+
+	for(int i = 0; i < data_array1_size(conj_opp_arr); i++) {
+		printf("%f, ", data_array1_get(conj_opp_arr, i)/86400);
+	}
+	printf("\n");
+
+	for(double c = 150; c < 1700; c+=1) {
+		// printf("----------------  %f ---------------\n", c);
+		target_dt = c*86400;
+		global_t1 = t0 + target_dt/86400;
+
+		OSV osv1 = osv_from_ephem(body1->ephem, body1->num_ephems, global_t1, ir_system->cb);
 
 
-			int group_idx = sols.solutions[j].num_waiting_orbits*2 + sols.solutions[j].right_branch;
-			if(sols.solutions[j].orbit.i > M_PI/2) group_idx += 20;
+		Lambert3Solutions l3_sols = calc_lambert3_adv(osv0.r, osv1.r, target_dt, ir_system->cb, 0, 5, true, true, true, false);
 
-			printf("i: %d,  j: %d,  group_idx: %d,  wo: %d,   right_branch: %d,   tdt: %f,    vinf: %f\n", i, j, group_idx, sols.solutions[j].num_waiting_orbits, sols.solutions[j].right_branch, target_dt/(60*60), vinf);
-			data_array2_append_new(arrays[group_idx], vec2(target_dt/(60*60), vinf));
+		for(int i = 0; i < l3_sols.num_solutions; i++) {
+			Lambert3Solution l3_sol = l3_sols.solutions[i];
+
+			// printf("%d  %d  %d\n", l3_sol.num_waiting_orbits, l3_sol.right_branch, l3_sol.prograde);
+
+			OSV osv1_ = propagate_osv_time((OSV) {l3_sol.r0, l3_sol.v0}, ir_system->cb, target_dt);
+			// print_vec3(osv1_.r);
+			// print_vec3(osv1.r);
+
+			// print_vec3(scale_vec3(subtract_vec3(osv1.r, osv1_.r), 1e-6));
+
+			// struct ItinStep *s = &step[num_orbits++];
+			// s->r = l3_sol.r0;
+			// s->v_dep = l3_sol.v0;
+			// s->date = target_dt/86400;
+
+			double vinf = mag_vec3(subtract_vec3(l3_sol.v0, osv0.v));
+			double dv = dv_circ(body0, 6571e3, vinf);
+			// printf("dv: %f\n", dv);
+
+
+			int group_idx = l3_sol.num_waiting_orbits*2 + l3_sol.left_branch-1;
+			if(!l3_sol.prograde) group_idx += 20;
+			// printf("i: %d,  group_idx: %d,  wo: %d,   left_branch: %d,   prograde: %d,   tdt: %f,    vinf: %f\n", i, group_idx, l3_sol.num_waiting_orbits, l3_sol.left_branch, l3_sol.prograde, target_dt/(86400), vinf);
+			data_array2_append_new(arrays[group_idx], vec2(target_dt/86400, vinf));
+			data_array2_insert_new(eccs, vec2(target_dt/86400, l3_sol.orbit.a*1e-7));
+			// data_array2_insert_new(eccs, vec2(target_dt/86400, l3_sol.orbit.e*1e5));
 		}
 	}
 
+	clear_coordinate_system(ir_coord_sys0);
+	scatter_data2(ir_coord_sys0, arrays[0], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	scatter_data2(ir_coord_sys0, arrays[1], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	scatter_data2(ir_coord_sys0, arrays[2], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	scatter_data2(ir_coord_sys0, arrays[3], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	scatter_data2(ir_coord_sys0, arrays[4], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
 
-	for(int i = 0; i < max_waiting_orbits*10; i++) {
-		plot_data2(ir_coord_sys0, arrays[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	struct ItinStep *curr_step;
+	curr_step = (struct ItinStep*) malloc(sizeof(struct ItinStep));
+	curr_step->body = body0;
+	curr_step->date = t0;
+	curr_step->r = osv0.r;
+	curr_step->v_dep = vec3(0,0,0);
+	curr_step->v_arr = add_vec3(osv0.v, scale_vec3(norm_vec3(osv0.v), target_vinf));
+	curr_step->v_body = osv0.v;
+	curr_step->num_next_nodes = 0;
+	curr_step->prev = NULL;
+	curr_step->next = NULL;
+
+	TimingMeasurements tm_ = init_timing_measurements();
+
+	for(int i = 0; i < 10; i++) {
+		find_viable_flybys_adv(curr_step, body1, t0, 50*86400, 1700*86400, 0, i, true, true, true, false);
+	}
+	for(int i = 0; i < 10; i++) {
+		start_time_measurement(&tm_);
+		find_viable_flybys_adv(curr_step, body1, t0, 50*86400, 1700*86400, 0, i, true, true, true, false);
+		end_time_measurement(&tm_, "I");
 	}
 
-	print_timing_measurements(tm);
-	free_timing_measurements(&tm);
+
+	print_timing_measurements(tm_);
+	free_timing_measurements(&tm_);
 
 
-	printf("# of orbits: %d\n", sols.num_solutions);
-	printf("# of iterations: %d\n", TOTAL_NUM_OF_ITERATIONS);
+	DataArray2 *matched = data_array2_create();
 
-	// draw_body(cam0, body->system, body, 0);
-	// for(int i = 0; i < sols.num_solutions; i++) {
-	// 	Orbit orbit = sols.solutions[i].orbit;
-	// 	orbit.arg_peri = -sols.solutions[i].true_anomaly0;
-	//
-	// 	if(orbit.i < M_PI/2) {
-	// 		if(!sols.solutions[i].right_branch) cairo_set_source_rgb(cam0->screen->static_layer.cr, 0.0, 1.0, 0.0);
-	// 		else cairo_set_source_rgb(cam0->screen->static_layer.cr, 0.0, 1.0, 1.0);
-	// 	} else {
-	// 		if(!sols.solutions[i].right_branch) cairo_set_source_rgb(cam0->screen->static_layer.cr, 1.0, 0.0, 0.0);
-	// 		else cairo_set_source_rgb(cam0->screen->static_layer.cr, 1.0, 0.0, 0.5);
-	// 	}
-	// 	draw_orbit(cam0, orbit);
+	for(int i = 0; i < curr_step->num_next_nodes; i++) {
+		double dT = curr_step->next[i]->date-t0;
+		double vinf = mag_vec3(subtract_vec3(curr_step->next[i]->v_dep, osv0.v));
+		data_array2_insert_new(matched, vec2(dT, vinf));
+	}
+	// scatter_data2(ir_coord_sys0, eccs, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+	plot_scatter_data2(ir_coord_sys0, matched, CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+
+	// for(int i = 0; i < max_waiting_orbits*10; i++) {
+	// 	scatter_data2(ir_coord_sys0, arrays[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
 	// }
 
-	free(sols.solutions);
-	// draw_camera_image(cam0);
+	update_ir_system_view();
 }
 
 
