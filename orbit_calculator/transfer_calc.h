@@ -5,8 +5,9 @@
 #include "tools/celestial_systems.h"
 
 
-typedef struct Itin_Calc_Data {
-	double jd_min_dep;
+
+typedef struct Itin_Calc_Data_depr {
+	double min_dep;
 	double jd_max_dep;
 	double jd_max_arr;
 	double max_duration;
@@ -16,6 +17,19 @@ typedef struct Itin_Calc_Data {
 	struct Dv_Filter dv_filter;
 	struct Calc_Acc calc_acc;
 	ItinSequenceInfo seq_info;
+} Itin_Calc_Data_depr;
+
+typedef struct Itin_Calc_Data {
+	double min_dep_t;
+	double max_dep_t;
+	double max_arr_t;
+	double max_dur;
+	double dep_date_step;
+	int num_transfer_per_dep;
+	int max_num_lambert_revolutions;
+	struct Dv_Filter dv_filter;
+	Calc_Acc calc_acc;
+	ItinSequenceInfo seq_info;
 } Itin_Calc_Data;
 
 typedef struct Itin_Calc_Results {
@@ -23,10 +37,17 @@ typedef struct Itin_Calc_Results {
 	int num_deps, num_nodes, num_itins;
 } Itin_Calc_Results;
 
-typedef struct Transfer_Calc_Status {
+typedef struct Transfer_Calc_Status_depr {
 	int num_itins;
 	int num_deps;
 	double jd_diff;
+	double progress;
+} Transfer_Calc_Status_depr;
+
+typedef struct Transfer_Calc_Status {
+	int num_itins;
+	int num_deps;
+	int total_num_deps;
 	double progress;
 } Transfer_Calc_Status;
 

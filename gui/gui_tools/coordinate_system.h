@@ -15,7 +15,6 @@ typedef enum CSDataPlotType CSDataPlotType;
 
 enum CSAxisLabelType {
 	CS_AXIS_NUMBER,
-	CS_AXIS_DURATION,
 	CS_AXIS_DATE
 };
 

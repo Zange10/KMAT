@@ -1,14 +1,43 @@
 #ifndef KSP_ITIN_TOOL_H
 #define KSP_ITIN_TOOL_H
 
-#include "tools/celestial_systems.h"
+#include <stdint.h>
 #include <stdio.h>
+#include "tools/celestial_systems.h"
+
+struct ItinStep_depr {
+	Body *body;
+	Vector3 r;
+	Vector3 v_arr, v_body, v_dep;
+	double date;
+	int num_next_nodes;
+	struct ItinStep *prev;
+	struct ItinStep **next;
+};
+
+// 1b: valid vinf-branch | 2b: vinf-branch | 10b: full revolutions | 1b: low/high path | 1b: prograde
+typedef uint16_t ItinStepTransferParameters;
+struct ItinStepTransferParameters {
+	bool vinf_branch_valid;
+	bool vinf_branch_before_opp;
+	bool vinf_branch_before_min;
+	bool prograde;
+	bool lamb_left_branch;
+	int num_full_revolutions;
+};
+
+struct ItinStepTransferParameters get_itin_step_transfer_parameters(struct ItinStep *step);
+void set_itin_step_transfer_parameters(struct ItinStep *step, struct ItinStepTransferParameters params);
+
 
 struct ItinStep {
 	Body *body;
 	Vector3 r;
 	Vector3 v_arr, v_body, v_dep;
-	double date;
+	double t;
+
+	ItinStepTransferParameters params;
+
 	int num_next_nodes;
 	struct ItinStep *prev;
 	struct ItinStep **next;
@@ -27,7 +56,7 @@ typedef union ItinSequenceInfo {
 	struct ItinSequenceInfoSpecItin {
 		enum ItinSequenceInfoType type;
 		CelestSystem *system;
-		struct Body **bodies;
+		Body **bodies;
 		int num_steps;
 	} spec_seq;
 } ItinSequenceInfo;
@@ -65,9 +94,6 @@ struct ItinStep * get_first(struct ItinStep *tf);
 // return last step from itinerary (first branch)
 struct ItinStep * get_last(struct ItinStep *tf);
 
-// print itinerary dates (arrival first)
-void print_itinerary(struct ItinStep *itin);
-
 // returns the number of itineraries (departure first)
 int get_number_of_itineraries(struct ItinStep *itin);
 
@@ -90,13 +116,13 @@ struct PorkchopPoint create_porkchop_point(struct ItinStep *itin, double dep_per
 int calc_next_spec_itin_step(struct ItinStep *curr_step, CelestSystem *system, Body **bodies, double jd_max_arr, struct Dv_Filter *dv_filter, int num_steps, int step);
 
 // from current step and given information, initiate calculation of next steps
-int calc_next_itin_to_target_step(struct ItinStep *curr_step, struct ItinSequenceInfoToTarget *seq_info, double jd_max_arr, double max_total_duration, struct Dv_Filter *dv_filter);
+int calc_next_itin_to_target_step(struct ItinStep *curr_step, struct ItinSequenceInfoToTarget *seq_info, double jd_max_arr, struct Dv_Filter *dv_filter);
 
 // initiate calc of next itinerary steps and return 0 if no steps are remaining in this itinerary (1 otherwise)
-int continue_to_next_steps_and_check_for_valid_itins(struct ItinStep *curr_step, int num_of_end_nodes, struct ItinSequenceInfoToTarget *seq_info, double jd_max_arr, double max_total_duration, struct Dv_Filter *dv_filter);
+int continue_to_next_steps_and_check_for_valid_itins(struct ItinStep *curr_step, int num_of_end_nodes, struct ItinSequenceInfoToTarget *seq_info, double jd_max_arr, struct Dv_Filter *dv_filter);
 
 // find end nodes (next step at arrival body) and copy to the end of the next steps array of curr_step
-int find_copy_and_store_end_nodes(struct ItinStep *curr_step, Body *arr_body);
+int find_copy_and_store_end_nodes_with_arr_body(struct ItinStep *curr_step, Body *arr_body);
 
 // removes end nodes from initerary that do not satisfy dv requirements (returns new number of end nodes)
 int remove_end_nodes_that_do_not_satisfy_dv_requirements(struct ItinStep *curr_step, int num_of_end_nodes, struct Dv_Filter *dv_filter);
@@ -105,7 +131,7 @@ int remove_end_nodes_that_do_not_satisfy_dv_requirements(struct ItinStep *curr_s
 int get_num_of_itin_layers(struct ItinStep *step);
 
 // update r and v_body vectors of itinerary steps (departure first)
-void update_itin_body_osvs(struct ItinStep *step, CelestSystem *system);
+void update_itin_body_osvs(struct ItinStep *step);
 
 // calculate from velocity vectors for itinerary steps from date and r vector (departure first)
 void calc_itin_v_vectors_from_dates_and_r(struct ItinStep *step, CelestSystem *system);
@@ -121,15 +147,6 @@ struct ItinStep * create_itin_copy_from_arrival(struct ItinStep *step);
 
 // returns 1 if itinerary is valid and 0 if not (arrival first)
 int is_valid_itinerary(struct ItinStep *step);
-
-// store itineraries in text file from multiple departures (pre-order storing)
-void store_itineraries_in_file(struct ItinStep **departures, int num_nodes, int num_deps);
-
-void itinerary_short_overview_to_string(struct ItinStep *step, enum DateType date_type, double dep_periapsis, double arr_periapsis, char *string);
-
-void itinerary_detailed_overview_to_string(struct ItinStep *step, enum DateType date_type, double dep_periapsis, double arr_periapsis, char *string);
-
-void itinerary_step_parameters_to_string(char *s_label, char *s_values, enum DateType date, double dep_periapsis, double arr_periapsis, struct ItinStep *step);
 
 // removes this and all now unneeded steps from itineraries (no next node before arrival)
 void remove_step_from_itinerary(struct ItinStep *step);

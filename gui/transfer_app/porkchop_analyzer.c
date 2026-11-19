@@ -11,6 +11,9 @@
 #include <locale.h>
 #include <math.h>
 
+#include "orbitlib_fileio.h"
+#include "orbit_calculator/itin_print_tool.h"
+
 int pa_num_deps, pa_num_itins;
 struct ItinStep **pa_departures;
 enum LastTransferType pa_last_transfer_type;
@@ -21,7 +24,7 @@ int pa_num_groups = 0;
 struct PorkchopGroup *pa_groups;
 struct PorkchopAnalyzerPoint *pa_porkchop_points;
 
-ItinStepBinHeaderData pa_analysis_params;
+// ItinStepBinHeaderData pa_analysis_params;
 
 CelestSystem *pa_system;
 
@@ -57,7 +60,7 @@ void on_pa_screen_button_release(GtkWidget *widget, GdkEventButton *event, gpoin
 
 
 void init_porkchop_analyzer(GtkBuilder *builder) {
-	pa_analysis_params.num_deps = 0;
+	// pa_analysis_params.num_deps = 0;
 	pa_num_deps = 0;
 	pa_num_itins = 0;
 	pa_departures = NULL;
@@ -175,59 +178,59 @@ void on_pa_screen_mouse_move(GtkWidget *widget, GdkEventButton *event, gpointer 
 }
 
 void on_pa_screen_button_release(GtkWidget *widget, GdkEventButton *event, gpointer *ptr) {
-	if((Screen*)ptr == pa_porkchop_screen) {
-		pa_porkchop_screen->dragging = FALSE;
-
-		clear_dynamic_screen_layer(pa_porkchop_screen);
-
-		if(pa_system == NULL) return;
-
-		double x0 = pa_porkchop_screen->mouse_pos_on_press.x;
-		double y0 = pa_porkchop_screen->mouse_pos_on_press.y;
-		double x1 = event->x;
-		double y1 = event->y;
-
-		if(x0 < 45 || y0 > pa_porkchop_screen->height-40) return;
-		get_min_max_dep_arr_dur_range_from_mouse_rect(&x0, &x1, &y0, &y1, pa_min_vals[PA_DEP], pa_max_vals[PA_DEP],
-													  pa_min_vals[pa_yaxis_type == PA_YAXIS_DUR ? PA_DUR : PA_ARR],
-													  pa_max_vals[pa_yaxis_type == PA_YAXIS_DUR ? PA_DUR : PA_ARR],
-													  pa_porkchop_screen->width, pa_porkchop_screen->height,
-													  pa_yaxis_type);
-
-		char string[20];
-		date_to_string(convert_JD_date(x0, get_settings_datetime_type()), string, 0);
-		gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DEP]), string);
-		date_to_string(convert_JD_date(x1, get_settings_datetime_type()), string, 0);
-		gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DEP]), string);
-		
-		if(pa_yaxis_type == PA_YAXIS_ARRDATE) {
-			date_to_string(convert_JD_date(y0, get_settings_datetime_type()), string, 0);
-			gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_ARR]), string);
-			date_to_string(convert_JD_date(y1, get_settings_datetime_type()), string, 0);
-			gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_ARR]), string);
-		} else {
-			sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? y0*4 : y0);
-			gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DUR]), string);
-			sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? y1*4 : y1);
-			gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DUR]), string);
-		}
-
-		on_apply_filter(NULL, NULL);
-
-		draw_screen(pa_porkchop_screen);
-	}
+	// if((Screen*)ptr == pa_porkchop_screen) {
+	// 	pa_porkchop_screen->dragging = FALSE;
+	//
+	// 	clear_dynamic_screen_layer(pa_porkchop_screen);
+	//
+	// 	if(pa_system == NULL) return;
+	//
+	// 	double x0 = pa_porkchop_screen->mouse_pos_on_press.x;
+	// 	double y0 = pa_porkchop_screen->mouse_pos_on_press.y;
+	// 	double x1 = event->x;
+	// 	double y1 = event->y;
+	//
+	// 	if(x0 < 45 || y0 > pa_porkchop_screen->height-40) return;
+	// 	get_min_max_dep_arr_dur_range_from_mouse_rect(&x0, &x1, &y0, &y1, pa_min_vals[PA_DEP], pa_max_vals[PA_DEP],
+	// 												  pa_min_vals[pa_yaxis_type == PA_YAXIS_DUR ? PA_DUR : PA_ARR],
+	// 												  pa_max_vals[pa_yaxis_type == PA_YAXIS_DUR ? PA_DUR : PA_ARR],
+	// 												  pa_porkchop_screen->width, pa_porkchop_screen->height,
+	// 												  pa_yaxis_type);
+	//
+	// 	char string[20];
+	// 	date_to_string(convert_JD_date(x0, get_settings_datetime_type()), string, 0);
+	// 	gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DEP]), string);
+	// 	date_to_string(convert_JD_date(x1, get_settings_datetime_type()), string, 0);
+	// 	gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DEP]), string);
+	//
+	// 	if(pa_yaxis_type == PA_YAXIS_ARRDATE) {
+	// 		date_to_string(convert_JD_date(y0, get_settings_datetime_type()), string, 0);
+	// 		gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_ARR]), string);
+	// 		date_to_string(convert_JD_date(y1, get_settings_datetime_type()), string, 0);
+	// 		gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_ARR]), string);
+	// 	} else {
+	// 		sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? y0*4 : y0);
+	// 		gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DUR]), string);
+	// 		sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? y1*4 : y1);
+	// 		gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DUR]), string);
+	// 	}
+	//
+	// 	on_apply_filter(NULL, NULL);
+	//
+	// 	draw_screen(pa_porkchop_screen);
+	// }
 }
 
 // -------------------------------------------------------------------------------------
 
 
-void pa_change_date_type(enum DateType old_date_type, enum DateType new_date_type) {
-	change_text_field_date_type(tf_pa_min_feedback[PA_DEP], old_date_type, new_date_type);
-	change_text_field_date_type(tf_pa_max_feedback[PA_DEP], old_date_type, new_date_type);
-	change_text_field_date_type(tf_pa_min_feedback[PA_ARR], old_date_type, new_date_type);
-	change_text_field_date_type(tf_pa_max_feedback[PA_ARR], old_date_type, new_date_type);
-	if(curr_transfer_pa != NULL) change_label_date_type(lb_pa_tfdate, old_date_type, new_date_type);
-	else if(new_date_type == DATE_ISO) gtk_label_set_text(GTK_LABEL(lb_pa_tfdate), "0000-00-00");
+void pa_change_date_system(DateSystem old_date_system, DateSystem new_date_system) {
+	change_text_field_date_system(tf_pa_min_feedback[PA_DEP], old_date_system, new_date_system);
+	change_text_field_date_system(tf_pa_max_feedback[PA_DEP], old_date_system, new_date_system);
+	change_text_field_date_system(tf_pa_min_feedback[PA_ARR], old_date_system, new_date_system);
+	change_text_field_date_system(tf_pa_max_feedback[PA_ARR], old_date_system, new_date_system);
+	if(curr_transfer_pa != NULL) change_label_date_system(lb_pa_tfdate, old_date_system, new_date_system);
+	else if(new_date_system.date_type == DATE_ISO) gtk_label_set_text(GTK_LABEL(lb_pa_tfdate), "0000-00-00");
 	else gtk_label_set_text(GTK_LABEL(lb_pa_tfdate), "0000-000");
 	update_pa();
 }
@@ -269,25 +272,25 @@ double calc_periapsis_height_pa() {
 }
 
 void free_all_porkchop_analyzer_itins() {
-	if(pa_departures != NULL) {
-		for(int i = 0; i < pa_num_deps; i++) free(pa_departures[i]);
-		free(pa_departures);
-		pa_departures = NULL;
-	}
-	if(pa_porkchop_points != NULL) free(pa_porkchop_points);
-	pa_porkchop_points = NULL;
-	if(curr_transfer_pa != NULL) free_itinerary(get_first(curr_transfer_pa));
-	curr_transfer_pa = NULL;
-	free(pa_groups);
-	pa_groups = NULL;
-	if(!is_available_system(pa_system)) free_celestial_system(pa_system);
-	pa_system = NULL;
-	
-	if(pa_analysis_params.num_deps > 0 && pa_analysis_params.file_type > 2) {
-		if(pa_analysis_params.calc_data.seq_info.to_target.type == ITIN_SEQ_INFO_TO_TARGET) free(pa_analysis_params.calc_data.seq_info.to_target.flyby_bodies);
-		if(pa_analysis_params.calc_data.seq_info.spec_seq.type == ITIN_SEQ_INFO_SPEC_SEQ) free(pa_analysis_params.calc_data.seq_info.spec_seq.bodies);
-	}
-	pa_analysis_params.num_deps = 0;
+	// if(pa_departures != NULL) {
+	// 	for(int i = 0; i < pa_num_deps; i++) free(pa_departures[i]);
+	// 	free(pa_departures);
+	// 	pa_departures = NULL;
+	// }
+	// if(pa_porkchop_points != NULL) free(pa_porkchop_points);
+	// pa_porkchop_points = NULL;
+	// if(curr_transfer_pa != NULL) free_itinerary(get_first(curr_transfer_pa));
+	// curr_transfer_pa = NULL;
+	// free(pa_groups);
+	// pa_groups = NULL;
+	// if(!is_available_system(pa_system)) free_celestial_system(pa_system);
+	// pa_system = NULL;
+	//
+	// if(pa_analysis_params.num_deps > 0 && pa_analysis_params.file_type > 2) {
+	// 	if(pa_analysis_params.calc_data.seq_info.to_target.type == ITIN_SEQ_INFO_TO_TARGET) free(pa_analysis_params.calc_data.seq_info.to_target.flyby_bodies);
+	// 	if(pa_analysis_params.calc_data.seq_info.spec_seq.type == ITIN_SEQ_INFO_SPEC_SEQ) free(pa_analysis_params.calc_data.seq_info.spec_seq.bodies);
+	// }
+	// pa_analysis_params.num_deps = 0;
 }
 
 void pa_update_body_show_status() {
@@ -302,32 +305,32 @@ void pa_update_body_show_status() {
 }
 
 void pa_update_preview() {
-	pa_update_body_show_status();
-	update_pa_itinerary_preview();
-
-	if(curr_transfer_pa == NULL) {
-		char date0_string[10];
-		date_to_string((Datetime) {.date_type=get_settings_datetime_type()}, date0_string, 0);
-		gtk_label_set_label(GTK_LABEL(lb_pa_tfdate), date0_string);
-		gtk_label_set_label(GTK_LABEL(lb_pa_tfbody), "Planet");
-	} else {
-		Datetime date = convert_JD_date(curr_transfer_pa->date, get_settings_datetime_type());
-		char date_string[10];
-		date_to_string(date, date_string, 0);
-		gtk_label_set_label(GTK_LABEL(lb_pa_tfdate), date_string);
-		if(curr_transfer_pa->body != NULL) gtk_label_set_label(GTK_LABEL(lb_pa_tfbody), curr_transfer_pa->body->name);
-		else gtk_label_set_label(GTK_LABEL(lb_pa_tfbody), "Deep-Space Man");
-		char s_dv[20];
-		sprintf(s_dv, "%6.0f m/s", calc_step_dv_pa(curr_transfer_pa));
-		gtk_label_set_label(GTK_LABEL(lb_pa_transfer_dv), s_dv);
-		sprintf(s_dv, "%6.0f m/s", calc_total_dv_pa());
-		gtk_label_set_label(GTK_LABEL(lb_pa_total_dv), s_dv);
-		double h = calc_periapsis_height_pa();
-		if(curr_transfer_pa->body != NULL && h > -curr_transfer_pa->body->radius*1e-3)
-			sprintf(s_dv, "%.0f km", h);
-		else sprintf(s_dv, "- km");
-		gtk_label_set_label(GTK_LABEL(lb_pa_periapsis), s_dv);
-	}
+	// pa_update_body_show_status();
+	// update_pa_itinerary_preview();
+	//
+	// if(curr_transfer_pa == NULL) {
+	// 	char date0_string[10];
+	// 	date_to_string((Datetime) {.date_type=get_settings_datetime_type()}, date0_string, 0);
+	// 	gtk_label_set_label(GTK_LABEL(lb_pa_tfdate), date0_string);
+	// 	gtk_label_set_label(GTK_LABEL(lb_pa_tfbody), "Planet");
+	// } else {
+	// 	Datetime date = convert_JD_date(curr_transfer_pa->date, get_settings_datetime_type());
+	// 	char date_string[10];
+	// 	date_to_string(date, date_string, 0);
+	// 	gtk_label_set_label(GTK_LABEL(lb_pa_tfdate), date_string);
+	// 	if(curr_transfer_pa->body != NULL) gtk_label_set_label(GTK_LABEL(lb_pa_tfbody), curr_transfer_pa->body->name);
+	// 	else gtk_label_set_label(GTK_LABEL(lb_pa_tfbody), "Deep-Space Man");
+	// 	char s_dv[20];
+	// 	sprintf(s_dv, "%6.0f m/s", calc_step_dv_pa(curr_transfer_pa));
+	// 	gtk_label_set_label(GTK_LABEL(lb_pa_transfer_dv), s_dv);
+	// 	sprintf(s_dv, "%6.0f m/s", calc_total_dv_pa());
+	// 	gtk_label_set_label(GTK_LABEL(lb_pa_total_dv), s_dv);
+	// 	double h = calc_periapsis_height_pa();
+	// 	if(curr_transfer_pa->body != NULL && h > -curr_transfer_pa->body->radius*1e-3)
+	// 		sprintf(s_dv, "%.0f km", h);
+	// 	else sprintf(s_dv, "- km");
+	// 	gtk_label_set_label(GTK_LABEL(lb_pa_periapsis), s_dv);
+	// }
 }
 
 void reset_min_max_feedback(int take_hidden_group_into_account) {
@@ -388,32 +391,32 @@ void reset_min_max_feedback(int take_hidden_group_into_account) {
 	}
 
 	char string[20];
-	date_to_string(convert_JD_date(min[PA_DEP], get_settings_datetime_type()), string, 0);
-	gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DEP]), string);
-	date_to_string(convert_JD_date(min[PA_ARR], get_settings_datetime_type()), string, 0);
-	gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_ARR]), string);
-	sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? min[PA_DUR]*4 : min[PA_DUR]);
-	gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DUR]), string);
-
-	for(int i = 3; i < 6; i++) {
-		sprintf(string, "%.2f", min[i]);
-		gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[i]), string);
-	}
-
-	date_to_string(convert_JD_date(max[PA_DEP], get_settings_datetime_type()), string, 0);
-	gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DEP]), string);
-	date_to_string(convert_JD_date(max[PA_ARR], get_settings_datetime_type()), string, 0);
-	gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_ARR]), string);
-	sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? max[PA_DUR]*4 : max[PA_DUR]);
-	gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DUR]), string);
-
-	for(int i = 3; i < 6; i++) {
-		sprintf(string, "%.2f", max[i]);
-		gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[i]), string);
-	}
-
-	for(int i = 0; i < 6; i++) pa_min_vals[i] = min[i];
-	for(int i = 0; i < 6; i++) pa_max_vals[i] = max[i];
+	// date_to_string(convert_JD_date(min[PA_DEP], get_settings_datetime_type()), string, 0);
+	// gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DEP]), string);
+	// date_to_string(convert_JD_date(min[PA_ARR], get_settings_datetime_type()), string, 0);
+	// gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_ARR]), string);
+	// sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? min[PA_DUR]*4 : min[PA_DUR]);
+	// gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DUR]), string);
+	//
+	// for(int i = 3; i < 6; i++) {
+	// 	sprintf(string, "%.2f", min[i]);
+	// 	gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[i]), string);
+	// }
+	//
+	// date_to_string(convert_JD_date(max[PA_DEP], get_settings_datetime_type()), string, 0);
+	// gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DEP]), string);
+	// date_to_string(convert_JD_date(max[PA_ARR], get_settings_datetime_type()), string, 0);
+	// gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_ARR]), string);
+	// sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? max[PA_DUR]*4 : max[PA_DUR]);
+	// gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DUR]), string);
+	//
+	// for(int i = 3; i < 6; i++) {
+	// 	sprintf(string, "%.2f", max[i]);
+	// 	gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[i]), string);
+	// }
+	//
+	// for(int i = 0; i < 6; i++) pa_min_vals[i] = min[i];
+	// for(int i = 0; i < 6; i++) pa_max_vals[i] = max[i];
 }
 
 G_MODULE_EXPORT void on_pa_switch_y_axis_type(GtkWidget* widget, gpointer data) {
@@ -620,7 +623,7 @@ void update_best_itin() {
 	while(!pa_porkchop_points[best_show_ind].inside_filter || !pa_porkchop_points[best_show_ind].group->show_group) best_show_ind++;
 	if(curr_transfer_pa != NULL) free_itinerary(get_first(curr_transfer_pa));
 	curr_transfer_pa = create_itin_copy_from_arrival(pa_porkchop_points[best_show_ind].data.arrival);
-	current_date_pa = get_last(curr_transfer_pa)->date;
+	// current_date_pa = get_last(curr_transfer_pa)->date;
 	camera_zoom_to_fit_itinerary(pa_itin_preview_camera, curr_transfer_pa);
 }
 
@@ -651,30 +654,224 @@ void analyze_departure_itins() {
 
 G_MODULE_EXPORT void on_load_itineraries(GtkWidget* widget, gpointer data) {
 	char filepath[255];
+	// int num = 0;
+	// char dir[] = "../Itineraries/test_itins";
+	// char **paths = list_files_with_extension(dir, ".itin", &num);
+	//
+	// char path[50];
+	// for(int i = 0; i < num; i++) {
+	// 	char *str = paths[i];
+	// 	int version[3] = {-1, -1, -1};
+	//
+	// 	char *p = strchr(str, '_');
+	//
+	// 	char *end;
+	//
+	// 	if (p) {
+	// 		version[0] = (int) strtol(p + 1, &end, 10);
+	// 		version[1] = (int) strtol(end + 1, &end, 10);
+	// 		version[2] = (int) strtol(end + 1, &end, 10);
+	//
+	// 		printf("%d.%d.%d: %s\n", version[0], version[1], version[2], paths[i]);
+	// 	}
+	//
+	//
+	//
+	// 	sprintf(path, "%s/%s", dir, paths[i]);
+	// 	// printf("%s: \n", path);
+	// 	ItinsLoadFileResults results = load_itineraries_from_bfile(path, true);
+	//
+	//
+	//
+	//
+	//
+	// 	printf("Version: %d\t",   results.header.file_version);
+	// 	printf("File type: %d\t", results.header.file_type);
+	// 	printf("Num deps: %d\t",  results.header.num_deps);
+	// 	printf("Num nodes: %d\t", results.header.num_nodes);
+	// 	printf("Num itins: %d\t", results.header.num_itins);
+	// 	printf("Valid: %d\n",     results.header.valid);
+	// 	printf("%s\t%s\n", results.system->name, results.system->cb->name);
+	//
+	// 	for(int j = 0; j < results.header.num_nodes; j++) {
+	// 		Body *body = results.itin.bodies[j];
+	// 		if(body) printf("%s\t", body->name);
+	// 		else printf("NULL\t");
+	// 	}
+	// 	printf("\n\n");
+	// 	struct ItinStep *step = results.itin.departure;
+	// 	print_itinerary(get_last(step), results.system, (DateSystem) {DATE_ISO});
+	// 	printf("\n");
+	// 	struct ItinStep *ptr = step;
+	// 	while(ptr) {
+	// 		Body *body = ptr->body;
+	// 		if(body) printf("%s\t", body->name);
+	// 		else printf("NULL\t");
+	// 		if(ptr->next && ptr->next[0]) ptr = ptr->next[0];
+	// 		else break;
+	// 	}
+	// 	printf("\n\n\n");
+	//
+	// }
+	//
+	// free(paths);
+
+
 	if(!get_path_from_file_chooser(filepath, ".itins", GTK_FILE_CHOOSER_ACTION_OPEN, "")) return;
+	ItinsLoadFileResults results = load_itineraries_from_bfile(filepath, false);
 
-	free_all_porkchop_analyzer_itins();
-	struct ItinsLoadFileResults load_results = load_itineraries_from_bfile(filepath);
-	char param_string[1000];
-	print_header_data_to_string(load_results.header, param_string, get_settings_datetime_type());
-	printf("%s\n", param_string);
-	if(load_results.departures == NULL) return;
-	
-	if(pa_analysis_params.num_deps > 0 && pa_analysis_params.file_type > 2) {
-		if(pa_analysis_params.calc_data.seq_info.to_target.type == ITIN_SEQ_INFO_TO_TARGET) free(pa_analysis_params.calc_data.seq_info.to_target.flyby_bodies);
-		if(pa_analysis_params.calc_data.seq_info.spec_seq.type == ITIN_SEQ_INFO_SPEC_SEQ) free(pa_analysis_params.calc_data.seq_info.spec_seq.bodies);
+	// DateSystem date_system = {DATE_CUSTOM, 426, 6};
+	DateSystem date_system = {DATE_ISO};
+
+	printf("Version: %d\t", results.header.file_version);
+	printf("File type: %d\t", results.header.file_type);
+	printf("Num deps: %d\t", results.header.num_deps);
+	printf("Num nodes: %d\t", results.header.num_nodes);
+	printf("Num itins: %d\t", results.header.num_itins);
+	printf("Valid: %d\n", results.header.valid);
+	printf("%s\t%s\n", results.system->name, results.system->cb->name);
+
+	printf("Mindep: %f\t", results.itins.calc_data.min_dep_t);
+	printf("Maxdep: %f\t", results.itins.calc_data.max_dep_t);
+	printf("Maxarr: %f\t", results.itins.calc_data.max_arr_t);
+	printf("Maxdur: %f\t", results.itins.calc_data.max_dur);
+	printf("lam: %d\t", results.itins.calc_data.max_num_lambert_revolutions);
+	printf("deps: %d\t", results.itins.calc_data.num_transfer_per_dep);
+	printf("\n");
+
+	// for(int j = 0; j < results.header.num_nodes; j++) {
+	// 	Body *body = results.itin.bodies[j];
+	// 	if(body) printf("%s\t", body->name);
+	// 	else printf("NULL\t");
+	// }
+	// printf("\n\n");
+	struct ItinStep *step = results.itins.departures[0];
+	print_itinerary(get_last(step), results.system, date_system);
+	printf("\n");
+	struct ItinStep *ptr = step;
+	while(ptr) {
+		Body *body = ptr->body;
+		if(body) printf("%s\t", body->name);
+		else printf("NULL\t");
+		if(ptr->next && ptr->next[0]) ptr = ptr->next[0];
+		else break;
 	}
-	pa_analysis_params = load_results.header;
-	pa_num_deps = load_results.header.num_deps;
-	pa_departures = load_results.departures;
-	pa_system = load_results.header.system;
-	update_camera_to_celestial_system(pa_itin_preview_camera, pa_system, deg2rad(90), 0);
-	if(body_show_status_pa != NULL) free(body_show_status_pa);
-	body_show_status_pa = (int*) calloc(pa_system->num_bodies, sizeof(int));
-	analyze_departure_itins();
+	printf("\n\n\n");
 
-	update_pa_porkchop_diagram();
-	pa_update_preview();
+
+
+
+
+	struct ItinStep *step2pr = get_first(step);
+	HyperbolaParams hyp_params = get_hyperbola_params(vec3(0,0,0), step2pr->next[0]->v_dep, step2pr->v_body,
+																		   step2pr->body, 200e3, HYP_DEPARTURE);
+	double epoch = seconds2epoch(step2pr->t, results.system->ut0, date_system);
+	printf("\nDeparture Hyperbola %s\n"
+		   "Date: %f\n"
+		   "OutgoingRadPer: %f km\n"
+		   "OutgoingC3Energy: %f km²/s²\n"
+		   "OutgoingRHA: %f°\n"
+		   "OutgoingDHA: %f°\n"
+		   "OutgoingBVAZI: -°\n"
+		   "TA: 0.0°\n",
+		   step2pr->body->name, epoch, hyp_params.rp/1000, hyp_params.c3_energy/1e6,
+		   rad2deg(hyp_params.outgoing.bplane_angle), rad2deg(hyp_params.outgoing.decl));
+
+	step2pr = step2pr->next[0];
+	while(step2pr->num_next_nodes != 0) {
+		if(step2pr->body != NULL) {
+			Vector3 v_arr = step2pr->v_arr;
+			Vector3 v_dep = step2pr->next[0]->v_dep;
+			Vector3 v_body = step2pr->v_body;
+			double incl = get_flyby_inclination(v_arr, v_dep, v_body, get_body_equatorial_plane(step2pr->body));
+
+			hyp_params = get_hyperbola_params(step2pr->v_arr, step2pr->next[0]->v_dep, step2pr->v_body, step2pr->body, 0, HYP_FLYBY);
+			double dt_in_days = (step2pr->t - step2pr->prev->t)/secs_per_day(get_settings_datetime_system());
+			epoch = seconds2epoch(step2pr->t, results.system->ut0, get_settings_datetime_system());
+
+			printf("\nFly-by Hyperbola %s (Travel Time: %.2f days)\n"
+				   "Date: %f\n"
+				   "RadPer: %f km\n"
+				   "Inclination: %f°\n"
+				   "C3Energy: %f km²/s²\n"
+				   "IncomingRHA: %f°\n"
+				   "IncomingDHA: %f°\n"
+				   "IncomingBVAZI: %f°\n"
+				   "OutgoingRHA: %f°\n"
+				   "OutgoingDHA: %f°\n"
+				   "OutgoingBVAZI: %f°\n"
+				   "TA: 0.0°\n",
+				   step2pr->body->name, dt_in_days, epoch, hyp_params.rp / 1000, rad2deg(incl),
+				   hyp_params.c3_energy / 1e6,
+				   rad2deg(hyp_params.incoming.bplane_angle), rad2deg(hyp_params.incoming.decl),
+				   rad2deg(hyp_params.incoming.bvazi),
+				   rad2deg(hyp_params.outgoing.bplane_angle), rad2deg(hyp_params.outgoing.decl),
+				   rad2deg(hyp_params.outgoing.bvazi));
+			step2pr = step2pr->next[0];
+		} else {
+			double dt_in_days = (step2pr->t - step2pr->prev->t)/secs_per_day(date_system);
+			epoch = seconds2epoch(step2pr->t, results.system->ut0, date_system);
+			double dist_to_sun = mag_vec3(step2pr->r);
+
+			Vector3 orbit_prograde = step2pr->v_arr;
+			Vector3 orbit_normal = cross_vec3(step2pr->r, step2pr->v_arr);
+			Vector3 orbit_radialin = cross_vec3(orbit_normal, step2pr->v_arr);
+			Vector3 dv_vec = subtract_vec3(step2pr->next[0]->v_dep, step2pr->v_arr);
+
+			// dv vector in S/C coordinate system (prograde, radial in, normal) (sign it if projected vector more than 90° from target vector / pointing in opposite direction)
+			Vector3 dv_vec_sc = {
+					mag_vec3(proj_vec3_vec3(dv_vec, orbit_prograde)) * (angle_vec3_vec3(proj_vec3_vec3(dv_vec, orbit_prograde), orbit_prograde) < M_PI/2 ? 1 : -1),
+					mag_vec3(proj_vec3_vec3(dv_vec, orbit_radialin)) * (angle_vec3_vec3(proj_vec3_vec3(dv_vec, orbit_radialin), orbit_radialin) < M_PI/2 ? 1 : -1),
+					mag_vec3(proj_vec3_vec3(dv_vec, orbit_normal)) * (angle_vec3_vec3(proj_vec3_vec3(dv_vec, orbit_normal), orbit_normal) < M_PI/2 ? 1 : -1)
+			};
+
+			printf("\nDeep Space Maneuver (Travel Time: %.2f days)\n"
+				   "Date: %f\n"
+				   "Distance to the Sun: %.3f AU\n"
+				   "Dv Prograde: %f m/s\n"
+				   "Dv Radial: %f m/s\n"
+				   "Dv Normal: %f m/s\n"
+				   "Total: %f m/s\n",
+				   dt_in_days, epoch, dist_to_sun / 1.495978707e11, dv_vec_sc.x, dv_vec_sc.y, dv_vec_sc.z, mag_vec3(dv_vec_sc));
+			step2pr = step2pr->next[0];
+		}
+	}
+
+	double dt_in_days = (step2pr->t - step2pr->prev->t)/secs_per_day(date_system);
+	epoch = seconds2epoch(step2pr->t, results.system->ut0, date_system);
+	hyp_params = get_hyperbola_params(step2pr->v_arr, vec3(0,0,0), step2pr->v_body, step2pr->body, 200e3, HYP_ARRIVAL);
+	printf("\nArrival Hyperbola %s (Travel Time: %.2f days)\n"
+		   "Date: %f\n"
+		   "IncomingRadPer: %f km\n"
+		   "IncomingC3Energy: %f km²/s²\n"
+		   "IncomingRHA: %f°\n"
+		   "IncomingDHA: %f°\n"
+		   "IncomingBVAZI: -°\n"
+		   "TA: 0.0°\n",
+		   step2pr->body->name, dt_in_days, epoch, hyp_params.rp/1000, hyp_params.c3_energy/1e6,
+		   rad2deg(hyp_params.incoming.bplane_angle), rad2deg(hyp_params.incoming.decl));
+	// free_all_porkchop_analyzer_itins();
+	// struct ItinsLoadFileResults load_results = load_itineraries_from_bfile(filepath);
+	// char param_string[1000];
+	// print_header_data_to_string(load_results.header, param_string, get_settings_datetime_type());
+	// printf("%s\n", param_string);
+	// if(load_results.departures == NULL) return;
+	//
+	// if(pa_analysis_params.num_deps > 0 && pa_analysis_params.file_type > 2) {
+	// 	if(pa_analysis_params.calc_data.seq_info.to_target.type == ITIN_SEQ_INFO_TO_TARGET) free(pa_analysis_params.calc_data.seq_info.to_target.flyby_bodies);
+	// 	if(pa_analysis_params.calc_data.seq_info.spec_seq.type == ITIN_SEQ_INFO_SPEC_SEQ) free(pa_analysis_params.calc_data.seq_info.spec_seq.bodies);
+	// }
+	// pa_analysis_params = load_results.header;
+	// pa_num_deps = load_results.header.num_deps;
+	// pa_departures = load_results.departures;
+	// pa_system = load_results.header.system;
+	// update_camera_to_celestial_system(pa_itin_preview_camera, pa_system, deg2rad(90), 0);
+	// if(body_show_status_pa != NULL) free(body_show_status_pa);
+	// body_show_status_pa = (int*) calloc(pa_system->num_bodies, sizeof(int));
+	// analyze_departure_itins();
+	//
+	// update_pa_porkchop_diagram();
+	// pa_update_preview();
 }
 
 G_MODULE_EXPORT void on_save_best_itinerary(GtkWidget* widget, gpointer data) {
@@ -687,10 +884,10 @@ G_MODULE_EXPORT void on_save_best_itinerary(GtkWidget* widget, gpointer data) {
 }
 
 G_MODULE_EXPORT void show_pa_analysis_parameters() {
-	if(pa_analysis_params.num_deps == 0) return;
-	char param_string[1000];
-	print_header_data_to_string(pa_analysis_params, param_string, get_settings_datetime_type());
-	show_msg_window(param_string);
+	// if(pa_analysis_params.num_deps == 0) return;
+	// char param_string[1000];
+	// print_header_data_to_string(pa_analysis_params, param_string, get_settings_datetime_type());
+	// show_msg_window(param_string);
 }
 
 G_MODULE_EXPORT void on_last_transfer_type_changed_pa(GtkWidget* widget, gpointer data) {
@@ -743,61 +940,61 @@ gboolean are_any_porkchop_points_in_filter(const double min[6], const double max
 }
 
 void apply_filter() {
-	if(pa_porkchop_points == NULL) return;
-	double min[6], max[6];
-	char *string;
-	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_min_feedback[PA_DEP]));
-	min[PA_DEP] = convert_date_JD(date_from_string(string, get_settings_datetime_type()))-1;	// rounding imprecision in filter entry field
-	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_max_feedback[PA_DEP]));
-	max[PA_DEP] = convert_date_JD(date_from_string(string, get_settings_datetime_type()))+1;	// rounding imprecision in filter entry field
-	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_min_feedback[PA_ARR]));
-	min[PA_ARR] = convert_date_JD(date_from_string(string, get_settings_datetime_type()))-1;	// rounding imprecision in filter entry field
-	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_max_feedback[PA_ARR]));
-	max[PA_ARR] = convert_date_JD(date_from_string(string, get_settings_datetime_type()))+1;	// rounding imprecision in filter entry field
-	for(int i = 2; i < 6; i++) {
-		string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_min_feedback[i]));
-		min[i] = strtod(string, NULL)-1;	// rounding imprecision in filter entry field
-		string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_max_feedback[i]));
-		max[i] = strtod(string, NULL)+1;	// rounding imprecision in filter entry field
-		if(get_settings_datetime_type() == DATE_KERBAL && i == 1) {min[i] /= 4; max[i] /= 4;}
-	}
-
-	for(int i = 0; i < 6; i++) {
-		if(min[i] > max[i]) {
-			double temp = min[i];
-			min[i] = max[i];
-			max[i] = temp;
-		}
-	}
-
-	if(!are_any_porkchop_points_in_filter(min, max)) return;
-
-	// show only groups inside filter in gui (setting visible below)
-	for(int group_idx = 0; group_idx < pa_num_groups; group_idx++) pa_groups[group_idx].has_itin_inside_filter = 0;
-
-	int init_num_itins = 0, rem_num_itins = 0;
-
-	struct PorkchopPoint pp;
-	for(int i = 0; i < pa_num_itins; i++) {
-		if(pa_porkchop_points[i].inside_filter && pa_porkchop_points[i].group->show_group) init_num_itins++;
-
-		pa_porkchop_points[i].inside_filter = 1;
-		pp = pa_porkchop_points[i].data;
-
-		double dv_sat = pp.dv_dsm;
-		if(pa_last_transfer_type == TF_CAPTURE)	dv_sat += pp.dv_arr_cap;
-		if(pa_last_transfer_type == TF_CIRC)	dv_sat += pp.dv_arr_circ;
-
-		if(	pp.dep_date 		< min[PA_DEP] 	|| pp.dep_date 			> max[PA_DEP] ||
-			pp.dep_date+pp.dur 	< min[PA_ARR] 	|| pp.dep_date+pp.dur 	> max[PA_ARR] ||
-			pp.dur 				< min[PA_DUR] 	|| pp.dur 				> max[PA_DUR] ||
-			pp.dv_dep + dv_sat	< min[PA_TOTDV] || pp.dv_dep + dv_sat	> max[PA_TOTDV] ||
-			pp.dv_dep 			< min[PA_DEPDV] || pp.dv_dep 			> max[PA_DEPDV] ||
-			dv_sat 				< min[PA_SATDV] || dv_sat 				> max[PA_SATDV]) pa_porkchop_points[i].inside_filter = 0;
-		else pa_porkchop_points[i].group->has_itin_inside_filter = 1;
-
-		if(pa_porkchop_points[i].inside_filter && pa_porkchop_points[i].group->show_group) rem_num_itins++;
-	}
+	// if(pa_porkchop_points == NULL) return;
+	// double min[6], max[6];
+	// char *string;
+	// string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_min_feedback[PA_DEP]));
+	// min[PA_DEP] = convert_date_JD(date_from_string(string, get_settings_datetime_type()))-1;	// rounding imprecision in filter entry field
+	// string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_max_feedback[PA_DEP]));
+	// max[PA_DEP] = convert_date_JD(date_from_string(string, get_settings_datetime_type()))+1;	// rounding imprecision in filter entry field
+	// string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_min_feedback[PA_ARR]));
+	// min[PA_ARR] = convert_date_JD(date_from_string(string, get_settings_datetime_type()))-1;	// rounding imprecision in filter entry field
+	// string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_max_feedback[PA_ARR]));
+	// max[PA_ARR] = convert_date_JD(date_from_string(string, get_settings_datetime_type()))+1;	// rounding imprecision in filter entry field
+	// for(int i = 2; i < 6; i++) {
+	// 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_min_feedback[i]));
+	// 	min[i] = strtod(string, NULL)-1;	// rounding imprecision in filter entry field
+	// 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_pa_max_feedback[i]));
+	// 	max[i] = strtod(string, NULL)+1;	// rounding imprecision in filter entry field
+	// 	if(get_settings_datetime_type() == DATE_KERBAL && i == 1) {min[i] /= 4; max[i] /= 4;}
+	// }
+	//
+	// for(int i = 0; i < 6; i++) {
+	// 	if(min[i] > max[i]) {
+	// 		double temp = min[i];
+	// 		min[i] = max[i];
+	// 		max[i] = temp;
+	// 	}
+	// }
+	//
+	// if(!are_any_porkchop_points_in_filter(min, max)) return;
+	//
+	// // show only groups inside filter in gui (setting visible below)
+	// for(int group_idx = 0; group_idx < pa_num_groups; group_idx++) pa_groups[group_idx].has_itin_inside_filter = 0;
+	//
+	// int init_num_itins = 0, rem_num_itins = 0;
+	//
+	// struct PorkchopPoint pp;
+	// for(int i = 0; i < pa_num_itins; i++) {
+	// 	if(pa_porkchop_points[i].inside_filter && pa_porkchop_points[i].group->show_group) init_num_itins++;
+	//
+	// 	pa_porkchop_points[i].inside_filter = 1;
+	// 	pp = pa_porkchop_points[i].data;
+	//
+	// 	double dv_sat = pp.dv_dsm;
+	// 	if(pa_last_transfer_type == TF_CAPTURE)	dv_sat += pp.dv_arr_cap;
+	// 	if(pa_last_transfer_type == TF_CIRC)	dv_sat += pp.dv_arr_circ;
+	//
+	// 	if(	pp.dep_date 		< min[PA_DEP] 	|| pp.dep_date 			> max[PA_DEP] ||
+	// 		pp.dep_date+pp.dur 	< min[PA_ARR] 	|| pp.dep_date+pp.dur 	> max[PA_ARR] ||
+	// 		pp.dur 				< min[PA_DUR] 	|| pp.dur 				> max[PA_DUR] ||
+	// 		pp.dv_dep + dv_sat	< min[PA_TOTDV] || pp.dv_dep + dv_sat	> max[PA_TOTDV] ||
+	// 		pp.dv_dep 			< min[PA_DEPDV] || pp.dv_dep 			> max[PA_DEPDV] ||
+	// 		dv_sat 				< min[PA_SATDV] || dv_sat 				> max[PA_SATDV]) pa_porkchop_points[i].inside_filter = 0;
+	// 	else pa_porkchop_points[i].group->has_itin_inside_filter = 1;
+	//
+	// 	if(pa_porkchop_points[i].inside_filter && pa_porkchop_points[i].group->show_group) rem_num_itins++;
+	// }
 }
 
 G_MODULE_EXPORT void on_apply_filter(GtkWidget* widget, gpointer data) {
@@ -823,17 +1020,17 @@ G_MODULE_EXPORT void on_reset_porkchop(GtkWidget* widget, gpointer data) {
 }
 
 G_MODULE_EXPORT void on_prev_transfer_pa(GtkWidget* widget, gpointer data) {
-	if(curr_transfer_pa == NULL) return;
-	if(curr_transfer_pa->prev != NULL) curr_transfer_pa = curr_transfer_pa->prev;
-	current_date_pa = curr_transfer_pa->date;
-	pa_update_preview();
+	// if(curr_transfer_pa == NULL) return;
+	// if(curr_transfer_pa->prev != NULL) curr_transfer_pa = curr_transfer_pa->prev;
+	// current_date_pa = curr_transfer_pa->date;
+	// pa_update_preview();
 }
 
 G_MODULE_EXPORT void on_next_transfer_pa(GtkWidget* widget, gpointer data) {
-	if(curr_transfer_pa == NULL) return;
-	if(curr_transfer_pa->next != NULL) curr_transfer_pa = curr_transfer_pa->next[0];
-	current_date_pa = curr_transfer_pa->date;
-	pa_update_preview();
+	// if(curr_transfer_pa == NULL) return;
+	// if(curr_transfer_pa->next != NULL) curr_transfer_pa = curr_transfer_pa->next[0];
+	// current_date_pa = curr_transfer_pa->date;
+	// pa_update_preview();
 }
 
 G_MODULE_EXPORT void on_switch_steps_groups(GtkWidget* widget, gpointer data) {

@@ -5,9 +5,10 @@
 #include "celestial_systems.h"
 #include "orbit_calculator/itin_tool.h"
 #include "orbit_calculator/transfer_calc.h"
+#include "file_io/file_io_header.h"
 
 
-int get_current_bin_file_type();
+int get_current_bin_file_version();
 
 
 void create_directory_if_not_exists(const char *path);
@@ -27,18 +28,29 @@ void write_csv(char fields[], double data[]);
  */
 int amt_of_fields(char fields[]);
 
-
-typedef struct {
-	int file_type;
-	int num_nodes, num_deps, num_itins;
+typedef struct ItinsLoadFileResults {
+	ItinFileHeaderData header;
 	CelestSystem *system;
-	Itin_Calc_Data calc_data;
-} ItinStepBinHeaderData;
 
-struct ItinsLoadFileResults {
-	ItinStepBinHeaderData header;
-	struct ItinStep **departures;
-};
+	union {
+		struct {
+			Itin_Calc_Data calc_data;
+			struct ItinStep **departures;
+		} itins;
+
+		struct {
+			Body **bodies;
+			struct ItinStep *departure;
+		} itin;
+	};
+} ItinsLoadFileResults;
+
+// struct ItinsLoadFileResults {
+// 	ItinFileHeaderData header;
+// 	Itin_Calc_Data calc_data;
+// 	CelestSystem *system;
+// 	struct ItinStep **departures;
+// };
 
 struct ItinLoadFileResults {
 	struct ItinStep *itin;
@@ -48,19 +60,16 @@ struct ItinLoadFileResults {
 // store itineraries in binary file from multiple departures (pre-order storing)
 void store_itineraries_in_bfile(struct ItinStep **departures, int num_nodes, int num_deps, int num_itins, Itin_Calc_Data calc_data, CelestSystem *system, char *filepath, int file_type);
 
-void print_header_data_to_string(ItinStepBinHeaderData header, char *string, enum DateType date_format);
+// void print_header_data_to_string(ItinStepBinHeaderData header, char *string, enum DateType date_format);
 
 // load itineraries from binary file for multiple departures (from pre-order storing)
-struct ItinsLoadFileResults load_itineraries_from_bfile(char *filepath);
+ItinsLoadFileResults load_itineraries_from_bfile(char *filepath, bool is_single_itin);
 
 // stores single itinerary (first branches in tree) (departure first)
 void store_single_itinerary_in_bfile(struct ItinStep *itin, CelestSystem *system, char *filepath);
 
-// loads single itinerary (first branches in tree) (departure first)
-struct ItinLoadFileResults load_single_itinerary_from_bfile(char *filepath);
-
 // returns calc parameters used to create .itins-file
-ItinStepBinHeaderData get_itins_bfile_header(FILE *file);
+// ItinStepBinHeaderData get_itins_bfile_header(FILE *file);
 
 
 #endif

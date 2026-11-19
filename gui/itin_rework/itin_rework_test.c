@@ -107,9 +107,9 @@ void update_ir_system_view() {
 
 
 
-	struct Orbit orbit = body1->orbit;
+	Orbit orbit = body1->orbit;
 	if(ir_system->prop_method == EPHEMS) {
-		struct OSV body_osv = osv_from_ephem(body1->ephem, body1->num_ephems, global_t1, ir_system->cb);
+		OSV body_osv = osv_from_ephem(body1->ephem, body1->num_ephems, global_t1, ir_system->cb);
 		orbit = constr_orbit_from_osv(body_osv.r, body_osv.v, ir_system->cb);
 		// cam1->looking = norm_vec3(subtract_vec3(body_osv.r, cam1->pos));
 	}
@@ -132,7 +132,7 @@ void update_ir_system_view() {
 			cairo_set_source_rgb(cam1->screen->static_layer.cr, 0, 1.0, 1.0);
 		else
 			cairo_set_source_rgb(cam1->screen->static_layer.cr, 1.0, 1.0, 0.0);
-		draw_trajectory(cam1, (OSV) {step[i].r, step[i].v_dep}, step[i].date, ir_system->cb);
+		draw_trajectory(cam1, (OSV) {step[i].r, step[i].v_dep}, step[i].t, ir_system->cb);
 	}
 
 	draw_camera_image(cam1);
@@ -185,7 +185,7 @@ G_MODULE_EXPORT void on_ir_central_body_change() {
 
 double * step_to_array(struct ItinStep *step) {
 	double *array = malloc(NUM_PORKCHOP_MESH_VALUE_TYPES * sizeof(double));
-	array[MESH_VAL_ARRDATE] = step->date;
+	array[MESH_VAL_ARRDATE] = step->t;
 	array[MESH_VAL_DEPX] = step->v_dep.x;
 	array[MESH_VAL_DEPY] = step->v_dep.y;
 	array[MESH_VAL_DEPZ] = step->v_dep.z;
@@ -1269,11 +1269,9 @@ Lambert3Solutions calc_lambert3_adv(Vector3 r0, Vector3 r1, double target_dt, Bo
 }
 
 
-double find_local_body_inertial_conj_opp(Vector3 r0_p, Body *body, double T0, double dt_guess, double min_dt, double max_dt, bool prograde, bool conj) {
-	double T1 = T0 + dt_guess/86400;
-	OSV osv_arr = body->orbit.cb->system->prop_method == ORB_ELEMENTS ?
-			   osv_from_elements(body->orbit, T1) :
-			   osv_from_ephem(body->ephem, body->num_ephems, T1, body->orbit.cb);
+double find_local_body_inertial_conj_opp(Vector3 r0_p, Body *body, double t0, double dt_guess, double min_dt, double max_dt, bool prograde, bool conj) {
+	double t1 = t0 + dt_guess;
+	OSV osv_arr = get_body_osv(body, t1);
 	Vector3 r1_p = vec3(osv_arr.r.x, osv_arr.r.y, 0.0);
 
 	double dta_conj = angle_vec3_vec3(r0_p, r1_p);
@@ -1296,12 +1294,11 @@ double find_local_body_inertial_conj_opp(Vector3 r0_p, Body *body, double T0, do
 	return dt;
 }
 
-DataArray1 * get_body_inertial_opp_and_conj(Vector3 r0, Body *body, double T0, double min_dt, double max_dt) {
+DataArray1 * get_body_inertial_opp_and_conj(Vector3 r0, Body *body, double t0, double min_dt, double max_dt) {
 	Vector3 r0_p = vec3(r0.x, r0.y, 0.0);
 
-	OSV osv_arr0 = body->orbit.cb->system->prop_method == ORB_ELEMENTS ?
-				   osv_from_elements(body->orbit, T0) :
-				   osv_from_ephem(body->ephem, body->num_ephems, T0, body->orbit.cb);
+	OSV osv_arr0 = get_body_osv(body, t0);
+
 	bool prograde = cross_vec3(osv_arr0.r, osv_arr0.v).z > 0;
 	Vector3 r1_p = vec3(osv_arr0.r.x, osv_arr0.r.y, 0.0);
 
@@ -1327,8 +1324,8 @@ DataArray1 * get_body_inertial_opp_and_conj(Vector3 r0, Body *body, double T0, d
 	DataArray1 *conj_opp_array = data_array1_create();
 
 	while(dt_conj <= max_dt+period_arr0*2 && dt_opp <= max_dt+period_arr0*2) {
-		dt_conj = find_local_body_inertial_conj_opp(r0_p, body, T0, dt_conj, dt_conj-period_arr0/4, dt_conj+period_arr0/4, prograde, true);
-		dt_opp = find_local_body_inertial_conj_opp(r0_p, body, T0, dt_opp, dt_opp-period_arr0/4, dt_opp+period_arr0/4, prograde, false);
+		dt_conj = find_local_body_inertial_conj_opp(r0_p, body, t0, dt_conj, dt_conj-period_arr0/4, dt_conj+period_arr0/4, prograde, true);
+		dt_opp = find_local_body_inertial_conj_opp(r0_p, body, t0, dt_opp, dt_opp-period_arr0/4, dt_opp+period_arr0/4, prograde, false);
 
 		data_array1_append_new(conj_opp_array, dt_conj);
 		data_array1_append_new(conj_opp_array, dt_opp);
@@ -1359,9 +1356,7 @@ int find_viable_flybys_direct_transfer(struct ItinStep **new_steps, struct ItinS
 	for(int i = 0; i < 100; i++) {
 		double t1 = t0 + dt;
 
-		OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
-				osv_from_elements(next_body->orbit, t1/86400) :
-				osv_from_ephem(next_body->ephem, next_body->num_ephems, t1/86400, system->cb);
+		OSV osv_arr = get_body_osv(next_body, t1);
 
 		// Lambert3Solutions new_transfers = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, 0, 0, true, false, true, false);
 		// if(new_transfers.num_solutions == 0) return counter;
@@ -1375,7 +1370,7 @@ int find_viable_flybys_direct_transfer(struct ItinStep **new_steps, struct ItinS
 
 				new_steps[counter] = (struct ItinStep*) malloc(sizeof(struct ItinStep));
 				new_steps[counter]->body = next_body;
-				new_steps[counter]->date = t1/86400;
+				new_steps[counter]->t = t1;
 				new_steps[counter]->r = osv_arr.r;
 				new_steps[counter]->v_dep = lam3_sol.v0;
 				new_steps[counter]->v_arr = lam3_sol.v1;
@@ -1413,9 +1408,7 @@ bool insert_viable_flybys_waiting_orbits_point(struct ItinStep *tf, OSV osv_dep,
 	CelestSystem *system = next_body->orbit.cb->system;
 	double t1 = t0 + dt;
 
-	OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
-			osv_from_elements(next_body->orbit, t1/86400) :
-			osv_from_ephem(next_body->ephem, next_body->num_ephems, t1/86400, system->cb);
+	OSV osv_arr = get_body_osv(next_body, t1);
 
 	Lambert3Solutions new_transfers = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, waiting_orbits, waiting_orbits, true, true, true, false);
 	if(new_transfers.num_solutions == 0) return false;
@@ -1496,9 +1489,7 @@ int find_branch_viable_flybys_waiting_orbits(struct ItinStep **new_steps, struct
 
 			double t1 = t0 + dt;
 
-			OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
-					osv_from_elements(next_body->orbit, t1/86400) :
-					osv_from_ephem(next_body->ephem, next_body->num_ephems, t1/86400, system->cb);
+			OSV osv_arr = get_body_osv(next_body, t1);
 
 			Lambert3Solutions new_transfers = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, waiting_orbits, waiting_orbits, true, true, true, false);
 			if(new_transfers.num_solutions == 0) break;
@@ -1516,7 +1507,7 @@ int find_branch_viable_flybys_waiting_orbits(struct ItinStep **new_steps, struct
 
 					new_steps[counter] = (struct ItinStep*) malloc(sizeof(struct ItinStep));
 					new_steps[counter]->body = next_body;
-					new_steps[counter]->date = t1/86400;
+					new_steps[counter]->t = t1;
 					new_steps[counter]->r = osv_arr.r;
 					new_steps[counter]->v_dep = lambert_left ? left_transfer.v0 : right_transfer.v0;
 					new_steps[counter]->v_arr = lambert_left ? left_transfer.v1 : right_transfer.v1;
@@ -1567,10 +1558,7 @@ int find_section_viable_flybys_waiting_orbits(struct ItinStep **new_steps, struc
 
 			double t1 = t0 + dt;
 
-			OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
-					osv_from_elements(next_body->orbit, t1/86400) :
-					osv_from_ephem(next_body->ephem, next_body->num_ephems, t1/86400, system->cb);
-
+			OSV osv_arr = get_body_osv(next_body, t1);
 			Lambert3Solutions new_transfers = calc_lambert3_adv(osv_dep.r, osv_arr.r, dt, system->cb, waiting_orbits, waiting_orbits, true, true, true, false);
 
 			if(new_transfers.num_solutions == 0) {
@@ -1615,7 +1603,7 @@ int find_section_viable_flybys_waiting_orbits(struct ItinStep **new_steps, struc
 
 					new_steps[counter] = (struct ItinStep*) malloc(sizeof(struct ItinStep));
 					new_steps[counter]->body = next_body;
-					new_steps[counter]->date = t1/86400;
+					new_steps[counter]->t = t1;
 					new_steps[counter]->r = osv_arr.r;
 					new_steps[counter]->v_dep = lambert_left ? left_transfer.v0 : right_transfer.v0;
 					new_steps[counter]->v_arr = lambert_left ? left_transfer.v1 : right_transfer.v1;
@@ -1691,16 +1679,14 @@ int find_viable_flybys_waiting_orbits(struct ItinStep **new_steps, struct ItinSt
 	return counter;
 }
 
-void find_viable_flybys_adv(struct ItinStep *tf, Body *next_body, double T0, double min_dt, double max_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_left_branch, bool check_right_branch, bool check_prograde, bool check_retrograde) {
+void find_viable_flybys_adv(struct ItinStep *tf, Body *next_body, double t0, double min_dt, double max_dt, int min_waiting_orbits, int max_waiting_orbits, bool check_left_branch, bool check_right_branch, bool check_prograde, bool check_retrograde) {
 	OSV osv_dep = {tf->r, tf->v_body};
 	CelestSystem *system = next_body->orbit.cb->system;
-	OSV osv_arr0 = system->prop_method == ORB_ELEMENTS ?
-				   osv_from_elements(next_body->orbit, tf->date) :
-				   osv_from_ephem(next_body->ephem, next_body->num_ephems, tf->date, system->cb);
+	OSV osv_arr0 = get_body_osv(next_body, t0);
 	double next_conjunction_dt, next_opposition_dt;
 	calc_time_to_next_conjunction_and_opposition(osv_dep.r, osv_arr0, system->cb, &next_conjunction_dt, &next_opposition_dt);
 
-	DataArray1 *conj_opp_arr = get_body_inertial_opp_and_conj(osv_dep.r, next_body, T0, min_dt, max_dt);
+	DataArray1 *conj_opp_arr = get_body_inertial_opp_and_conj(osv_dep.r, next_body, t0, min_dt, max_dt);
 
 	int max_number_new_steps = 100;
 	struct ItinStep *all_new_steps[max_number_new_steps];
@@ -1719,8 +1705,8 @@ void find_viable_flybys_adv(struct ItinStep *tf, Body *next_body, double T0, dou
 			struct ItinStep *new_steps[8];
 			int num_new_steps = 0;
 
-			if(wo == 0) num_new_steps = find_viable_flybys_direct_transfer(new_steps, tf, osv_dep, next_body, T0*86400, dt0, dt1);
-			else num_new_steps = find_viable_flybys_waiting_orbits(new_steps, tf, osv_dep, next_body, T0*86400, dt0, dt1, wo);
+			if(wo == 0) num_new_steps = find_viable_flybys_direct_transfer(new_steps, tf, osv_dep, next_body, t0, dt0, dt1);
+			else num_new_steps = find_viable_flybys_waiting_orbits(new_steps, tf, osv_dep, next_body, t0, dt0, dt1, wo);
 
 			for(int j = 0; j < num_new_steps; j++) {
 				if(counter < max_number_new_steps) all_new_steps[counter++] = new_steps[j];
@@ -1749,10 +1735,15 @@ G_MODULE_EXPORT void on_calc_ir() {
 
 	char *string;
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindepdate));
-	double t0 = convert_date_JD(date_from_string(string, DATE_ISO));
+	double t0_jd = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdv));
 	double target_vinf = strtod(string, NULL);
 	// t0 = convert_date_JD((Datetime){1950, 1, 1, 0, 0, 0, DATE_ISO});
+
+	double t0 = (t0_jd-ir_system->ut0)*86400;
+
+	printf("%f\n", t0);
+
 	double target_dt = 500*86400;
 
 	int max_waiting_orbits = 10;
@@ -1763,7 +1754,7 @@ G_MODULE_EXPORT void on_calc_ir() {
 
 	DataArray2 *eccs = data_array2_create();
 
-	OSV osv0 = osv_from_ephem(body0->ephem, body0->num_ephems, t0, ir_system->cb);
+	OSV osv0 = get_body_osv(body0, t0);
 	DataArray1 *conj_opp_arr = get_body_inertial_opp_and_conj(osv0.r, body1, t0, 150*86400, 700*86400);
 
 	for(int i = 0; i < data_array1_size(conj_opp_arr); i++) {
@@ -1774,10 +1765,9 @@ G_MODULE_EXPORT void on_calc_ir() {
 	for(double c = 50; c < 700; c+=1) {
 		// printf("----------------  %f ---------------\n", c);
 		target_dt = c*86400;
-		global_t1 = t0 + target_dt/86400;
+		double t1 = t0 + target_dt;
 
-		OSV osv1 = osv_from_ephem(body1->ephem, body1->num_ephems, global_t1, ir_system->cb);
-
+		OSV osv1 = get_body_osv(body1, t1);
 
 		Lambert3Solutions l3_sols = calc_lambert3_adv(osv0.r, osv1.r, target_dt, ir_system->cb, 0, 5, true, true, true, false);
 
@@ -1821,7 +1811,7 @@ G_MODULE_EXPORT void on_calc_ir() {
 	struct ItinStep *curr_step;
 	curr_step = (struct ItinStep*) malloc(sizeof(struct ItinStep));
 	curr_step->body = body0;
-	curr_step->date = t0;
+	curr_step->t = t0;
 	curr_step->r = osv0.r;
 	curr_step->v_dep = vec3(0,0,0);
 	curr_step->v_arr = add_vec3(osv0.v, scale_vec3(norm_vec3(osv0.v), -target_vinf));
@@ -1853,7 +1843,7 @@ G_MODULE_EXPORT void on_calc_ir() {
 	DataArray2 *matched = data_array2_create();
 
 	for(int i = 0; i < curr_step->num_next_nodes; i++) {
-		double dT = curr_step->next[i]->date-t0;
+		double dT = (curr_step->next[i]->t-t0)/86400;
 		double vinf = mag_vec3(subtract_vec3(curr_step->next[i]->v_dep, osv0.v));
 		data_array2_insert_new(matched, vec2(dT, vinf));
 	}
@@ -1873,9 +1863,9 @@ G_MODULE_EXPORT void on_calc_ir____() {
 	char *string;
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindepdate));
-	double min_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double min_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdepdate));
-	double max_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double max_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindur));
 	double min_dur = strtod(string, NULL);
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdur));
@@ -2609,7 +2599,7 @@ void draw_mesh_interpolated_points_error(cairo_t *cr, double width, double heigh
 	// print_data_array3(error, "dep", "dur", "error");
 	printf(" %d / %d   (%.4f %%)\n", num_errors, num_points, (num_errors/(double)num_points)*100);
 
-	scatter_data3(ir_coord_sys1, absolute_error, CS_AXIS_DATE, CS_AXIS_DURATION, CS_AXIS_NUMBER, true);
+	scatter_data3(ir_coord_sys1, absolute_error, CS_AXIS_DATE, CS_AXIS_NUMBER, CS_AXIS_NUMBER, true);
 	draw_scatter_from_data_array(cr, width, height, error_pos);
 }
 
@@ -2618,9 +2608,9 @@ G_MODULE_EXPORT void on_calc_ir2() {
 	char *string;
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindepdate));
-	double min_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double min_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdepdate));
-	double max_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double max_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindur));
 	double min_dur = strtod(string, NULL);
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdur));
@@ -2720,9 +2710,9 @@ G_MODULE_EXPORT void on_calc_ir2__() {
 	char *string;
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindepdate));
-	double min_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double min_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdepdate));
-	double max_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double max_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindur));
 	double min_dur = strtod(string, NULL);
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdur));
@@ -2897,9 +2887,9 @@ G_MODULE_EXPORT void on_calc_ir2_() {
 	char *string;
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindepdate));
-	double min_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double min_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdepdate));
-	double max_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double max_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindur));
 	double min_dur = strtod(string, NULL);
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdur));
@@ -3108,9 +3098,9 @@ G_MODULE_EXPORT void on_calc_ir3() {
 	char *string;
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindepdate));
-	double min_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double min_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdepdate));
-	double max_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double max_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindur));
 	double min_dur = strtod(string, NULL);
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdur));
@@ -3213,9 +3203,9 @@ G_MODULE_EXPORT void on_calc_ir3__() {
 	char *string;
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindepdate));
-	double min_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double min_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdepdate));
-	double max_dep = convert_date_JD(date_from_string(string, DATE_ISO));
+	double max_dep = convert_date_JD(date_from_string(string, (DateSystem) {DATE_ISO}));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_mindur));
 	double min_dur = strtod(string, NULL);
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ir_maxdur));

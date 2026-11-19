@@ -251,42 +251,42 @@ void remove_combobox_last_entry(GtkComboBox *combo_box) {
 	gtk_list_store_remove(store, &last_iter);
 }
 
-void change_text_field_date_type(GObject *text_field, enum DateType old_date_type, enum DateType new_date_type) {
+void change_text_field_date_system(GObject *text_field, DateSystem old_date_system, DateSystem new_date_system) {
 	char *old_string, new_string[32];
 	old_string = (char*) gtk_entry_get_text(GTK_ENTRY(text_field));
-	if(!is_string_valid_date_format(old_string, old_date_type)) return;
-	struct Datetime date = date_from_string(old_string, old_date_type);
-	date = change_date_type(date, new_date_type);
+	if(!is_string_valid_date_format(old_string, old_date_system.date_type)) return;
+	Datetime date = date_from_string(old_string, old_date_system);
+	date = change_date_system(date, new_date_system);
 	date_to_string(date, new_string, 0);
 	gtk_entry_set_text(GTK_ENTRY(text_field), new_string);
 }
 
-void change_label_date_type(GObject *label, enum DateType old_date_type, enum DateType new_date_type) {
+void change_label_date_system(GObject *label, DateSystem old_date_system, DateSystem new_date_system) {
 	char *old_string, new_string[32];
 	old_string = (char*) gtk_label_get_text(GTK_LABEL(label));
-	if(!is_string_valid_date_format(old_string, old_date_type)) return;
-	struct Datetime date = date_from_string(old_string, old_date_type);
-	date = change_date_type(date, new_date_type);
+	if(!is_string_valid_date_format(old_string, old_date_system.date_type)) return;
+	Datetime date = date_from_string(old_string, old_date_system);
+	date = change_date_system(date, new_date_system);
 	date_to_string(date, new_string, 0);
 	gtk_label_set_text(GTK_LABEL(label), new_string);
 }
 
-void change_button_date_type(GObject *button, enum DateType old_date_type, enum DateType new_date_type) {
+void change_button_date_system(GObject *button, DateSystem old_date_system, DateSystem new_date_system) {
 	char *old_string, new_string[32];
 	old_string = (char*) gtk_button_get_label(GTK_BUTTON(button));
-	if(!is_string_valid_date_format(old_string, old_date_type)) return;
-	struct Datetime date = date_from_string(old_string, old_date_type);
-	date = change_date_type(date, new_date_type);
+	if(!is_string_valid_date_format(old_string, old_date_system.date_type)) return;
+	Datetime date = date_from_string(old_string, old_date_system);
+	date = change_date_system(date, new_date_system);
 	date_to_string(date, new_string, 0);
 	gtk_button_set_label(GTK_BUTTON(button), new_string);
 }
 
 // settings stuff -------------------------------------------------------------------------
-void change_gui_date_type(enum DateType old_date_type, enum DateType new_date_type) {
-	ic_change_date_type(old_date_type, new_date_type);
-	sc_change_date_type(old_date_type, new_date_type);
-	pa_change_date_type(old_date_type, new_date_type);
-	tp_change_date_type(old_date_type, new_date_type);
+void change_gui_date_system(DateSystem old_date_type, DateSystem new_date_type) {
+	ic_change_date_system(old_date_type, new_date_type);
+	sc_change_date_system(old_date_type, new_date_type);
+	pa_change_date_system(old_date_type, new_date_type);
+	tp_change_date_system(old_date_type, new_date_type);
 }
 
 

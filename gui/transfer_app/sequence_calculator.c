@@ -49,10 +49,10 @@ void init_sequence_calculator(GtkBuilder *builder) {
 	update_sc_preview();
 }
 
-void sc_change_date_type(enum DateType old_date_type, enum DateType new_date_type) {
-	change_text_field_date_type(tf_sc_mindepdate, old_date_type, new_date_type);
-	change_text_field_date_type(tf_sc_maxdepdate, old_date_type, new_date_type);
-	change_text_field_date_type(tf_sc_maxarrdate, old_date_type, new_date_type);
+void sc_change_date_system(DateSystem old_date_system, DateSystem new_date_system) {
+	change_text_field_date_system(tf_sc_mindepdate, old_date_system, new_date_system);
+	change_text_field_date_system(tf_sc_maxdepdate, old_date_system, new_date_system);
+	change_text_field_date_system(tf_sc_maxarrdate, old_date_system, new_date_system);
 }
 
 struct PlannedScStep * get_first_sc(struct PlannedScStep *step) {
@@ -160,7 +160,7 @@ void save_itineraries_sc(struct ItinStep **departures, int num_deps, int num_nod
 	if(departures == NULL || num_deps == 0) return;
 	char filepath[255];
 	if(!get_path_from_file_chooser(filepath,  ".itins", GTK_FILE_CHOOSER_ACTION_SAVE, "")) return;
-	store_itineraries_in_bfile(departures, num_nodes, num_deps, num_itins, sc_calc_data, sc_system, filepath, get_current_bin_file_type());
+	store_itineraries_in_bfile(departures, num_nodes, num_deps, num_itins, sc_calc_data, sc_system, filepath, get_current_bin_file_version());
 }
 
 gboolean end_sc_calc_thread() {
@@ -177,16 +177,20 @@ gboolean end_sc_calc_thread() {
 
 void sc_calc_thread() {
 	char *string;
+	DateSystem date_system = get_settings_datetime_system();
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_sc_mindepdate));
-	sc_calc_data.jd_min_dep = convert_date_JD(date_from_string(string, get_settings_datetime_type()));
+	double jd_min_dep = convert_date_JD(date_from_string(string, date_system));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_sc_maxdepdate));
-	sc_calc_data.jd_max_dep = convert_date_JD(date_from_string(string, get_settings_datetime_type()));
+	double jd_max_dep = convert_date_JD(date_from_string(string, date_system));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_sc_maxarrdate));
-	sc_calc_data.jd_max_arr = convert_date_JD(date_from_string(string, get_settings_datetime_type()));
+	double jd_max_arr = convert_date_JD(date_from_string(string, date_system));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_sc_maxdur));
-	sc_calc_data.max_duration = strtod(string, NULL);
-	if(get_settings_datetime_type() == DATE_KERBAL) sc_calc_data.max_duration /= 4;	// kerbal day is 4 times shorter (24h/6h)
+	double max_duration_days = strtod(string, NULL);
+	sc_calc_data.min_dep_t = epoch2seconds(jd_min_dep, sc_system->ut0, date_system);
+	sc_calc_data.max_dep_t = epoch2seconds(jd_max_dep, sc_system->ut0, date_system);
+	sc_calc_data.max_arr_t = epoch2seconds(jd_max_arr, sc_system->ut0, date_system);
+	sc_calc_data.max_dur = max_duration_days*secs_per_day(date_system);
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_sc_totdv));
 	sc_calc_data.dv_filter.max_totdv = strtod(string, NULL);
@@ -202,16 +206,16 @@ void sc_calc_thread() {
 	
 	sc_calc_data.calc_acc.lambert = 1;
 	sc_calc_data.calc_acc.fb_finder = 1;
-	
-	sc_calc_data.num_deps_per_date = 500;
-	sc_calc_data.step_dep_date = 1;
-	sc_calc_data.max_num_waiting_orbits = 0;
+
+	sc_calc_data.num_transfer_per_dep = 500;
+	sc_calc_data.dep_date_step = secs_per_day(date_system);
+	sc_calc_data.max_num_lambert_revolutions = 0;
 
 	struct PlannedScStep *step = get_first_sc(sc_step);
 	struct ItinSequenceInfoSpecItin seq_info;
 	seq_info.type = ITIN_SEQ_INFO_SPEC_SEQ;
 	seq_info.num_steps = get_num_sc_steps(step);
-	seq_info.bodies = malloc(seq_info.num_steps * sizeof(struct Body*));
+	seq_info.bodies = malloc(seq_info.num_steps * sizeof(Body*));
 	for(int i = 0; i < seq_info.num_steps; i++) {
 		seq_info.bodies[i] = step->body;
 		step = step->next;
@@ -251,8 +255,8 @@ G_MODULE_EXPORT void on_sc_system_change() {
 G_MODULE_EXPORT void on_get_sc_ref_values() {
 	if(sc_system == NULL || get_num_sc_steps(sc_step) < 2) return;
 	double dv_dep, dv_arr_cap, dv_arr_circ, dur;
-	struct Body *dep_body = get_first_sc(sc_step)->body;
-	struct Body *arr_body = get_last_sc(sc_step)->body;
+	Body *dep_body = get_first_sc(sc_step)->body;
+	Body *arr_body = get_last_sc(sc_step)->body;
 
 	if(dep_body == arr_body) return;
 	
@@ -263,7 +267,7 @@ G_MODULE_EXPORT void on_get_sc_ref_values() {
 	dv_arr_circ = dv_circ(arr_body, altatmo2radius(arr_body,sc_arr_periapsis), hohmann.dv_arr);
 	dv_arr_cap = dv_capture(arr_body, altatmo2radius(arr_body,sc_arr_periapsis), hohmann.dv_arr);
 	
-	dur /= get_settings_datetime_type() != DATE_KERBAL ? (24*60*60) : (6*60*60);
+	dur /= get_settings_datetime_system().hours_per_day*60*60;
 
 	char msg[256];
 	sprintf(msg, "Hohmann Transfer from %s to %s \n(from %.3E km to %.3E km circular orbit):\n\n"

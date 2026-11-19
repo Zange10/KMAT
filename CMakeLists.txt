@@ -80,10 +80,10 @@ add_executable(KMAT
         gui/info_win_manager.h
         gui/settings.c
         gui/settings.h
-        00_Testing/testing.c
-        00_Testing/testing.h
-        00_Testing/testing_algorithms.c
-        00_Testing/testing_algorithms.h
+        #00_Testing/testing.c
+        #00_Testing/testing.h
+        #00_Testing/testing_algorithms.c
+        #00_Testing/testing_algorithms.h
         gui/gui_tools/camera.c
         gui/gui_tools/camera.h
         gui/gui_tools/screen.c
@@ -113,6 +113,20 @@ add_executable(KMAT
         gui/itin_rework/boundary.h
         gui/itin_rework/ib_transfer_calc.c
         gui/itin_rework/ib_transfer_calc.h
+        orbit_calculator/itin_print_tool.c
+        orbit_calculator/itin_print_tool.h
+        tools/file_io/file_io_itinstep.c
+        tools/file_io/file_io_itinstep.h
+        tools/file_io/file_io_celestial_system.c
+        tools/file_io/file_io_celestial_system.h
+        tools/file_io/file_io_header.c
+        tools/file_io/file_io_header.h
+        tools/file_io/file_io_calcdata.c
+        tools/file_io/file_io_calcdata.h
+        tools/file_io/file_io_readwrite.c
+        tools/file_io/file_io_readwrite.h
+        tools/file_io/file_io_versions.c
+        tools/file_io/file_io_versions.h
 )
 
 # Platform-specific setup

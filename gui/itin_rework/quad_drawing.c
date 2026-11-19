@@ -128,9 +128,7 @@ void draw_quad_value(CoordinateSystem *coord_sys, Vector2 mouse_pos) {
 	char string[32];
 	if(coord_sys->z_axis_type == CS_AXIS_NUMBER)
 		sprintf(string, "%g", val);
-	else if(coord_sys->z_axis_type == CS_AXIS_DURATION)
-		sprintf(string, "%g", get_settings_datetime_type() == DATE_KERBAL ? val*4 : val);
 	else if(coord_sys->z_axis_type == CS_AXIS_DATE)
-		date_to_string(convert_JD_date(val, get_settings_datetime_type()), string, 0);
+		date_to_string(convert_JD_date(val, get_settings_datetime_system()), string, 0);
 	draw_right_aligned_text(cr, coord_sys->screen->width - font_size*0.5, font_size*1.5, 0, string);
 }

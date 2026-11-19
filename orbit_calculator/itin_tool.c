@@ -5,8 +5,62 @@
 #include <stdlib.h>
 #include <string.h>
 
+const int MIN_TRANSFER_DURATION = 10*86400;	// seconds
 
-const int MIN_TRANSFER_DURATION = 10;	// days
+
+typedef enum {
+	ITIN_STEP_PARAMS_VINF_VALID,
+	ITIN_STEP_PARAMS_VINF_BRANCH,
+	ITIN_STEP_PARAMS_LAMB_REVS,
+	ITIN_STEP_PARAMS_LAMB_BRANCH,
+	ITIN_STEP_PARAMS_LAMB_PROGRADE,
+	ITIN_STEP_PARAMS_COUNT
+} ItinStepParameter;
+
+const uint8_t ITIN_STEP_PARAMS_SHIFT[ITIN_STEP_PARAMS_COUNT] = {
+	14,	// VINF_VALID
+	12,	// VINF_BRANCH
+	2,	// REVS
+	1,	// PATH
+	0	// PROGRADE
+};
+
+const uint8_t ITIN_STEP_PARAMS_WIDTH[ITIN_STEP_PARAMS_COUNT] = {
+	1,	// VINF_VALID
+	2,	// VINF_BRANCH
+	10,	// REVS
+	1,	// PATH
+	1	// PROGRADE
+};
+
+uint16_t get_itin_step_transfer_param_value(ItinStepTransferParameters params, ItinStepParameter p) {
+	return (params >> ITIN_STEP_PARAMS_SHIFT[p]) & ((1u << ITIN_STEP_PARAMS_WIDTH[p]) - 1u);
+}
+
+void set_itin_step_transfer_param_value(ItinStepTransferParameters *params, ItinStepParameter p, uint16_t value) {
+	uint16_t mask = (uint16_t) (((1u << ITIN_STEP_PARAMS_WIDTH[p]) - 1u) << ITIN_STEP_PARAMS_SHIFT[p]);
+	*params = (*params & ~mask) | ((value << ITIN_STEP_PARAMS_SHIFT[p]) & mask);
+}
+
+struct ItinStepTransferParameters get_itin_step_transfer_parameters(struct ItinStep *step) {
+	return (struct ItinStepTransferParameters) {
+		.vinf_branch_valid =		get_itin_step_transfer_param_value(step->params, ITIN_STEP_PARAMS_VINF_VALID),
+		.vinf_branch_before_opp =	get_itin_step_transfer_param_value(step->params, ITIN_STEP_PARAMS_VINF_BRANCH) < 2,
+		.vinf_branch_before_min = !(get_itin_step_transfer_param_value(step->params, ITIN_STEP_PARAMS_VINF_BRANCH) % 2),
+		.num_full_revolutions =		get_itin_step_transfer_param_value(step->params, ITIN_STEP_PARAMS_LAMB_REVS),
+		.lamb_left_branch =			get_itin_step_transfer_param_value(step->params, ITIN_STEP_PARAMS_LAMB_BRANCH),
+		.prograde =					get_itin_step_transfer_param_value(step->params, ITIN_STEP_PARAMS_LAMB_PROGRADE)
+	};
+}
+
+void set_itin_step_transfer_parameters(struct ItinStep *step, struct ItinStepTransferParameters params) {
+	set_itin_step_transfer_param_value(&step->params, ITIN_STEP_PARAMS_VINF_VALID, params.vinf_branch_valid);
+	int vinf_branch = !params.vinf_branch_before_min + !params.vinf_branch_before_opp*2;
+	set_itin_step_transfer_param_value(&step->params, ITIN_STEP_PARAMS_VINF_BRANCH, vinf_branch);
+	set_itin_step_transfer_param_value(&step->params, ITIN_STEP_PARAMS_LAMB_REVS, params.num_full_revolutions);
+	set_itin_step_transfer_param_value(&step->params, ITIN_STEP_PARAMS_LAMB_BRANCH, params.lamb_left_branch);
+	set_itin_step_transfer_param_value(&step->params, ITIN_STEP_PARAMS_LAMB_PROGRADE, params.prograde);
+}
 
 void calc_time_to_next_conjunction_and_opposition(Vector3 r0, OSV osv0_next, Body *cb, double *next_conjunction_dt, double *next_opposition_dt) {
 	Vector3 proj_vec = proj_vec3_plane3(r0, constr_plane3(vec3(0,0,0), osv0_next.r, osv0_next.v));
@@ -32,9 +86,7 @@ void calc_time_to_next_conjunction_and_opposition(Vector3 r0, OSV osv0_next, Bod
 
 void find_viable_flybys(struct ItinStep *tf, CelestSystem *system, Body *next_body, double min_dt, double max_dt) {
 	OSV osv_dep = {tf->r, tf->v_body};
-	OSV osv_arr0 = system->prop_method == ORB_ELEMENTS ?
-				   osv_from_elements(next_body->orbit, tf->date) :
-				   osv_from_ephem(next_body->ephem, next_body->num_ephems, tf->date, system->cb);
+	OSV osv_arr0 = get_body_osv(next_body, tf->t);
 	double next_conjunction_dt, next_opposition_dt;
 	calc_time_to_next_conjunction_and_opposition(osv_dep.r, osv_arr0, system->cb, &next_conjunction_dt, &next_opposition_dt);
 	Orbit arr0 = constr_orbit_from_osv(osv_arr0.r, osv_arr0.v, system->cb);
@@ -55,7 +107,7 @@ void find_viable_flybys(struct ItinStep *tf, CelestSystem *system, Body *next_bo
 	struct ItinStep *new_steps[max_new_steps];
 	int counter = 0;
 
-	double t0 = tf->date;
+	double t0 = tf->t;
 	double last_dt, dt, t1, diff_vinf;
 
 	Vector3 v_init = subtract_vec3(tf->v_arr, tf->v_body);
@@ -68,11 +120,9 @@ void find_viable_flybys(struct ItinStep *tf, CelestSystem *system, Body *next_bo
 			if(dt < min_dt) dt = min_dt;
 			if(dt > max_dt) dt = max_dt;
 
-			t1 = t0 + dt / 86400;
+			t1 = t0 + dt;
 
-			struct OSV osv_arr = system->prop_method == ORB_ELEMENTS ?
-					osv_from_elements(next_body->orbit, t1) :
-					osv_from_ephem(next_body->ephem, next_body->num_ephems, t1, system->cb);
+			OSV osv_arr = get_body_osv(next_body, t1);
 
 			Lambert3 new_transfer = calc_lambert3(osv_dep.r, osv_arr.r, dt, system->cb);
 			Vector3 v_dep = subtract_vec3(new_transfer.v0, tf->v_body);
@@ -82,11 +132,12 @@ void find_viable_flybys(struct ItinStep *tf, CelestSystem *system, Body *next_bo
 				if(get_flyby_periapsis(tf->v_arr, new_transfer.v0, tf->v_body, tf->body) > altatmo2radius(tf->body, 10e3)) {	// +10e3 to avoid precision errors when checking for fly-by viability later on
 					new_steps[counter] = (struct ItinStep*) malloc(sizeof(struct ItinStep));
 					new_steps[counter]->body = next_body;
-					new_steps[counter]->date = t1;
+					new_steps[counter]->t = t1;
 					new_steps[counter]->r = osv_arr.r;
 					new_steps[counter]->v_dep = new_transfer.v0;
 					new_steps[counter]->v_arr = new_transfer.v1;
 					new_steps[counter]->v_body = osv_arr.v;
+					new_steps[counter]->params = 1;
 					new_steps[counter]->num_next_nodes = 0;
 					new_steps[counter]->prev = tf;
 					new_steps[counter]->next = NULL;
@@ -228,15 +279,6 @@ struct ItinStep * get_last(struct ItinStep *tf) {
 	return tf;
 }
 
-
-void print_itinerary(struct ItinStep *itin) {
-	if(itin->prev != NULL) {
-		print_itinerary(itin->prev);
-		printf(" - ");
-	}
-	print_date(convert_JD_date(itin->date, DATE_ISO), 0);
-}
-
 int get_number_of_itineraries(struct ItinStep *itin) {
 	if(itin == NULL || (itin->prev == NULL && itin->num_next_nodes == 0)) return 0;
 	if(itin->num_next_nodes == 0) return 1;
@@ -269,10 +311,10 @@ void store_itineraries_in_array(struct ItinStep *itin, struct ItinStep **array, 
 }
 
 double get_itinerary_duration(struct ItinStep *itin) {
-	double jd1 = itin->date;
+	double t1 = itin->t;
 	while(itin->prev != NULL) itin = itin->prev;
-	double jd0 = itin->date;
-	return jd1-jd0;
+	double t0 = itin->t;
+	return t1-t0;
 }
 
 struct PorkchopPoint *create_porkchop_array_from_departures(struct ItinStep **departures, int num_deps, double dep_periapsis, double arr_periapsis) {
@@ -308,17 +350,17 @@ struct PorkchopPoint create_porkchop_point(struct ItinStep *itin, double dep_per
 		itin = itin->prev;
 	}
 
-	pp.dep_date = itin->prev->date;
+	pp.dep_date = itin->prev->t;
 	vinf = mag_vec3(subtract_vec3(itin->v_dep, itin->prev->v_body));
 	pp.dv_dep = dv_circ(itin->prev->body, alt2radius(itin->prev->body, dep_periapsis), vinf);
 	return pp;
 }
 
-int calc_next_spec_itin_step(struct ItinStep *curr_step, CelestSystem *system, Body **bodies, double jd_max_arr, struct Dv_Filter *dv_filter, int num_steps, int step) {
-	double max_duration = jd_max_arr-curr_step->date;
+int calc_next_spec_itin_step(struct ItinStep *curr_step, CelestSystem *system, Body **bodies, double max_arr_t, struct Dv_Filter *dv_filter, int num_steps, int step) {
+	double max_duration = max_arr_t-curr_step->t;
 	double min_duration = MIN_TRANSFER_DURATION;
 	if(max_duration > min_duration && get_thread_counter(3) == 0) {
-		if(bodies[step] != bodies[step - 1]) find_viable_flybys(curr_step, system, bodies[step], min_duration * 86400, max_duration * 86400);
+		if(bodies[step] != bodies[step - 1]) find_viable_flybys(curr_step, system, bodies[step], min_duration, max_duration);
 		else {
 			printf("DSB not yet reimplemented!\n");
 			//		find_viable_dsb_flybys(curr_step, &bodies[step+1]->ephem, bodies[step+1],
@@ -357,8 +399,8 @@ int calc_next_spec_itin_step(struct ItinStep *curr_step, CelestSystem *system, B
 
 	if(step < num_steps-1) {
 		for(int i = 0; i < init_num_nodes; i++) {
-			if(bodies[step] != bodies[step-1]) result = calc_next_spec_itin_step(curr_step->next[i - step_del], system, bodies, jd_max_arr, dv_filter, num_steps, step + 1);
-			else result = calc_next_spec_itin_step(curr_step->next[i - step_del]->next[0]->next[0], system, bodies, jd_max_arr, dv_filter, num_steps, step + 2);
+			if(bodies[step] != bodies[step-1]) result = calc_next_spec_itin_step(curr_step->next[i - step_del], system, bodies, max_arr_t, dv_filter, num_steps, step + 1);
+			else result = calc_next_spec_itin_step(curr_step->next[i - step_del]->next[0]->next[0], system, bodies, max_arr_t, dv_filter, num_steps, step + 2);
 			num_valid += result;
 			if(!result) step_del++;
 		}
@@ -367,19 +409,14 @@ int calc_next_spec_itin_step(struct ItinStep *curr_step, CelestSystem *system, B
 	return num_valid > 0;
 }
 
-int calc_next_itin_to_target_step(struct ItinStep *curr_step, struct ItinSequenceInfoToTarget *seq_info, double jd_max_arr, double max_total_duration, struct Dv_Filter *dv_filter) {
+int calc_next_itin_to_target_step(struct ItinStep *curr_step, struct ItinSequenceInfoToTarget *seq_info, double max_arr_t, struct Dv_Filter *dv_filter) {
 	for(int i = 0; i < seq_info->num_flyby_bodies; i++) {
 		if(get_thread_counter(3) > 0) break;
 		if(seq_info->flyby_bodies[i] == curr_step->body) continue;
-		double jd_max;
-		if(get_first(curr_step)->date + max_total_duration < jd_max_arr)
-			jd_max = get_first(curr_step)->date + max_total_duration;
-		else
-			jd_max = jd_max_arr;
-		double max_duration = jd_max-curr_step->date;
+		double max_duration = max_arr_t-curr_step->t;
 		double min_duration = MIN_TRANSFER_DURATION;
 		if(max_duration > min_duration)
-			find_viable_flybys(curr_step, seq_info->system, seq_info->flyby_bodies[i], min_duration*86400, max_duration*86400);
+			find_viable_flybys(curr_step, seq_info->system, seq_info->flyby_bodies[i], min_duration, max_duration);
 	}
 
 
@@ -388,17 +425,17 @@ int calc_next_itin_to_target_step(struct ItinStep *curr_step, struct ItinSequenc
 		return 0;
 	}
 
-	int num_of_end_nodes = find_copy_and_store_end_nodes(curr_step, seq_info->arr_body);
+	int num_of_end_nodes = find_copy_and_store_end_nodes_with_arr_body(curr_step, seq_info->arr_body);
 
 	// remove end nodes that do not satisfy dv requirements
 	num_of_end_nodes = remove_end_nodes_that_do_not_satisfy_dv_requirements(curr_step, num_of_end_nodes, dv_filter);
 	if(curr_step->num_next_nodes <= 0) return 0;
 
 	// returns 1 if has valid steps (0 otherwise)
-	return continue_to_next_steps_and_check_for_valid_itins(curr_step, num_of_end_nodes, seq_info, jd_max_arr, max_total_duration, dv_filter);
+	return continue_to_next_steps_and_check_for_valid_itins(curr_step, num_of_end_nodes, seq_info, max_arr_t, dv_filter);
 }
 
-int continue_to_next_steps_and_check_for_valid_itins(struct ItinStep *curr_step, int num_of_end_nodes, struct ItinSequenceInfoToTarget *seq_info, double jd_max_arr, double max_total_duration, struct Dv_Filter *dv_filter) {
+int continue_to_next_steps_and_check_for_valid_itins(struct ItinStep *curr_step, int num_of_end_nodes, struct ItinSequenceInfoToTarget *seq_info, double max_arr_t, struct Dv_Filter *dv_filter) {
 	int num_valid = num_of_end_nodes;
 	int init_num_nodes = curr_step->num_next_nodes;
 	int step_del = 0;
@@ -406,7 +443,7 @@ int continue_to_next_steps_and_check_for_valid_itins(struct ItinStep *curr_step,
 
 	for(int i = 0; i < init_num_nodes-num_of_end_nodes; i++) {
 		int idx = i - step_del;
-		has_valid_init = calc_next_itin_to_target_step(curr_step->next[idx], seq_info, jd_max_arr, max_total_duration, dv_filter);
+		has_valid_init = calc_next_itin_to_target_step(curr_step->next[idx], seq_info, max_arr_t, dv_filter);
 		num_valid += has_valid_init;
 		if(!has_valid_init) step_del++;
 	}
@@ -414,7 +451,7 @@ int continue_to_next_steps_and_check_for_valid_itins(struct ItinStep *curr_step,
 	return num_valid > 0;
 }
 
-int find_copy_and_store_end_nodes(struct ItinStep *curr_step, struct Body *arr_body) {
+int find_copy_and_store_end_nodes_with_arr_body(struct ItinStep *curr_step, Body *arr_body) {
 	int num_of_end_nodes = 0;
 	for(int i = 0; i < curr_step->num_next_nodes; i++) {
 		if(curr_step->next[i]->body == arr_body) num_of_end_nodes++;
@@ -434,11 +471,12 @@ int find_copy_and_store_end_nodes(struct ItinStep *curr_step, struct Body *arr_b
 			if(curr_step->next[i]->body == arr_body) {
 				struct ItinStep *end_node = malloc(num_of_end_nodes * sizeof(struct ItinStep));
 				end_node->body 	= curr_step->next[i]->body;
-				end_node->date 	= curr_step->next[i]->date;
+				end_node->t 	= curr_step->next[i]->t;
 				end_node->r 	= curr_step->next[i]->r;
 				end_node->v_dep = curr_step->next[i]->v_dep;
 				end_node->v_arr = curr_step->next[i]->v_arr;
 				end_node->v_body= curr_step->next[i]->v_body;
+				end_node->params= curr_step->next[i]->params;
 				end_node->num_next_nodes = 0;
 				end_node->prev 	= curr_step->next[i]->prev;
 				end_node->next 	= NULL;
@@ -484,13 +522,10 @@ int get_num_of_itin_layers(struct ItinStep *step) {
 	return counter;
 }
 
-void update_itin_body_osvs(struct ItinStep *step, CelestSystem *system) {
-	OSV body_osv;
+void update_itin_body_osvs(struct ItinStep *step) {
 	while(step != NULL) {
 		if(step->body != NULL) {
-			body_osv = system->prop_method == ORB_ELEMENTS ?
-					osv_from_elements(step->body->orbit, step->date) :
-					osv_from_ephem(step->body->ephem, step->body->num_ephems, step->date, system->cb);
+			OSV body_osv = get_body_osv(step->body, step->t);
 			step->r = body_osv.r;
 			step->v_body = body_osv.v;
 		} else step->v_body = vec3(0, 0, 0);	// don't draw the trajectory (except changed in later calc)
@@ -510,7 +545,7 @@ void calc_itin_v_vectors_from_dates_and_r(struct ItinStep *step, CelestSystem *s
 				continue;
 			} else if(next->next[0]->next == NULL) {
 				next = next->next[0];
-				double dt = (next->date - step->date) * 86400;
+				double dt = next->t - step->t;
 				Lambert3 transfer = calc_lambert3(step->r, next->r, dt, system->cb);
 				next->v_dep = transfer.v0;
 				next->v_arr = transfer.v1;
@@ -519,30 +554,30 @@ void calc_itin_v_vectors_from_dates_and_r(struct ItinStep *step, CelestSystem *s
 				struct ItinStep *arr = next->next[0]->next[0];
 				OSV osv_sb2 = {next->next[0]->r, next->next[0]->v_body};
 				OSV osv_arr = {next->next[0]->next[0]->r, next->next[0]->next[0]->v_body};
-				Lambert3 transfer_after_dsb = calc_lambert3(osv_sb2.r, osv_arr.r, (arr->date - sb2->date) * 86400, system->cb);
+				Lambert3 transfer_after_dsb = calc_lambert3(osv_sb2.r, osv_arr.r, arr->t - sb2->t, system->cb);
 
 				OSV s0 = {step->r, step->v_arr};
 				OSV p0 = {step->r, step->v_body};
 				OSV s1 = {transfer_after_dsb.r0, transfer_after_dsb.v0};
 
-				double dt = sb2->date - step->date;
+				double dt = sb2->t - step->t;
 				struct DSB dsb = calc_double_swing_by(s0, p0, s1, osv_sb2, dt, sb2->body);
 				if(dsb.dv < 10000) {
 					next->r = dsb.osv[1].r;
 					next->v_dep = dsb.osv[0].v;
 					next->v_arr = dsb.osv[1].v;
-					next->date = step->date + dsb.man_time / 86400;
+					next->t = step->t + dsb.man_time;
 					next->v_body = vec3(1, 0, 0);    // draw the trajectory
 				} else {
 					next = next->next[0];
-					dt = (next->date - step->date) * 86400;
+					dt = next->t - step->t;
 					Lambert3 transfer= calc_lambert3(step->r, next->r, dt, system->cb);
 					next->v_dep = transfer.v0;
 					next->v_arr = transfer.v1;
 				}
 			}
 		} else {
-			double dt = (next->date - step->date) * 86400;
+			double dt = next->t - step->t;
 			Lambert3 transfer = calc_lambert3(step->r, next->r, dt, system->cb);
 			next->v_dep = transfer.v0;
 			next->v_arr = transfer.v1;
@@ -557,7 +592,8 @@ void copy_step_body_vectors_and_date(struct ItinStep *orig_step, struct ItinStep
 	step_copy->v_body = orig_step->v_body;
 	step_copy->v_arr = orig_step->v_arr;
 	step_copy->v_dep = orig_step->v_dep;
-	step_copy->date = orig_step->date;
+	step_copy->t = orig_step->t;
+	step_copy->params = orig_step->params;
 }
 
 struct ItinStep * create_itin_copy(struct ItinStep *step) {
@@ -605,288 +641,6 @@ int is_valid_itinerary(struct ItinStep *step) {
 	}
 
 	return 1;
-}
-
-void store_step_in_file(struct ItinStep *step, FILE *file, int layer, int variation) {
-	fprintf(file, "#%d#%d\n", layer, variation);
-	fprintf(file, "Date: %f\n", step->date);
-	fprintf(file, "r: %lf, %lf, %lf\n", step->r.x, step->r.y, step->r.z);
-	fprintf(file, "v_dep: %f, %f, %f\n", step->v_dep.x, step->v_dep.y, step->v_dep.z);
-	fprintf(file, "v_arr: %f, %f, %f\n", step->v_arr.x, step->v_arr.y, step->v_arr.z);
-	fprintf(file, "v_body: %f, %f, %f\n", step->v_body.x, step->v_body.y, step->v_body.z);
-	fprintf(file, "Next Steps: %d\n", step->num_next_nodes);
-
-	for(int i = 0; i < step->num_next_nodes; i++) {
-		store_step_in_file(step->next[i], file, layer + 1, i);
-	}
-}
-
-void store_itineraries_in_file(struct ItinStep **departures, int num_nodes, int num_deps) {
-	char filename[50];  // 14 for date + 4 for .csv + 1 for string terminator
-	sprintf(filename, "./Itineraries/test.transfer");
-	int num_steps = get_num_of_itin_layers(departures[0]);
-	printf("Filesize: ~%.3f MB\n", (double)num_nodes*240/1e6);
-
-	FILE *file;
-	file = fopen(filename,"w");
-
-	fprintf(file, "Number of stored nodes: %d\n", num_nodes);
-	fprintf(file, "Number of Departures: %d, Number of Steps: %d\n", num_deps, num_steps);
-
-	struct ItinStep *ptr = departures[0];
-
-	fprintf(file, "Bodies: ");
-	while(ptr != NULL) {
-		if(ptr->body != NULL) fprintf(file, "%d", ptr->body->id);
-		else fprintf(file, "-");
-		if(ptr->next != NULL) {
-			fprintf(file, ",");
-			ptr = ptr->next[0];
-		} else {
-			fprintf(file, "#\n");
-			break;
-		}
-	}
-
-	for(int i = 0; i < num_deps; i++) {
-		store_step_in_file(departures[i], file, 0, i);
-	}
-
-	fclose(file);
-}
-
-void itinerary_short_overview_to_string(struct ItinStep *step, enum DateType date_type, double dep_periapsis, double arr_periapsis, char *string) {
-	sprintf(string, "");
-	if(step == NULL) return;
-	step = get_first(step);
-	char date_string[32];
-	while(step != NULL) {
-		if(step->prev != NULL) sprintf(string, "%s - ", string);
-		sprintf(string, "%s%s", string, step->body->name);
-		if(step->next != NULL) step = step->next[0];
-		else break;
-	}
-	
-	date_to_string(convert_JD_date(get_first(step)->date, date_type), date_string, 1);
-	sprintf(string, "%s\nDeparture: %s\n", string, date_string);
-	date_to_string(convert_JD_date(get_last(step)->date, date_type), date_string, 1);
-	double dt = get_last(step)->date-get_first(step)->date;
-	if(date_type == DATE_KERBAL) dt *= 4;
-	sprintf(string, "%sArrival: %s\nDuration: %.2f days\n", string, date_string, dt);
-	
-	struct PorkchopPoint pp = create_porkchop_point(get_last(step), dep_periapsis, arr_periapsis);
-	
-	sprintf(string, "%s\nDeparture dv: %.2f m/s (Periapsis: %.2fkm)\n", string, pp.dv_dep, dep_periapsis/1e3);
-	sprintf(string, "%sArrival dv: %.2f m/s  (Capture; Periapsis: %.2fkm)\n", string, pp.dv_arr_cap, arr_periapsis/1e3);
-	sprintf(string, "%sArrival dv: %.2f m/s  (Circularization; Periapsis: %.2fkm)\n\n--\n", string, pp.dv_arr_circ, arr_periapsis/1e3);
-	
-	step = get_first(step);
-	int step_id = 0;
-	
-	while(step != NULL) {
-		date_to_string(convert_JD_date(step->date, date_type), date_string, 1);
-		if(step_id == 0) sprintf(string, "%sDeparture", string);
-		else if(step->next == NULL) sprintf(string, "%sArrival", string);
-		else sprintf(string, "%sFly-By %d", string, step_id);
-		sprintf(string, "%s (%s): | %s", string, step->body->name, date_string);
-		if(step_id == 0) {
-//			sprintf(string, "%sPeriapsis: %.2fkm\n", string, dep_periapsis/1e3);
-			sprintf(string, "%s\n", string);
-		} else if(step->next == NULL) {
-//			sprintf(string, "%sPeriapsis: %.2fkm\n", string, arr_periapsis/1e3);
-			sprintf(string, "%s\n", string);
-		} else {
-			Vector3 v_arr = step->v_arr;
-			Vector3 v_dep = step->next[0]->v_dep;
-			Vector3 v_body = step->v_body;
-			double rp = get_flyby_periapsis(v_arr, v_dep, v_body, step->body);
-			sprintf(string, "%s |  Periapsis: %.2fkm\n", string, (rp-step->body->radius)/1e3);
-		}
-		if(step->next != NULL) step = step->next[0];
-		else step = NULL;
-		step_id++;
-	}
-}
-
-void itinerary_detailed_overview_to_string(struct ItinStep *step, enum DateType date_type, double dep_periapsis, double arr_periapsis, char *string) {
-	sprintf(string, "");
-	if(step == NULL) return;
-	step = get_first(step);
-	char date_string[32];
-	while(step != NULL) {
-		if(step->prev != NULL) sprintf(string, "%s - ", string);
-		sprintf(string, "%s%s", string, step->body->name);
-		if(step->next != NULL) step = step->next[0];
-		else break;
-	}
-	
-	date_to_string(convert_JD_date(get_first(step)->date, date_type), date_string, 1);
-	sprintf(string, "%s\nDeparture: %s\n", string, date_string);
-	date_to_string(convert_JD_date(get_last(step)->date, date_type), date_string, 1);
-	double dt = get_last(step)->date-get_first(step)->date;
-	if(date_type == DATE_KERBAL) dt *= 4;
-	sprintf(string, "%sArrival: %s\nDuration: %.2f days\n", string, date_string, dt);
-	
-	struct PorkchopPoint pp = create_porkchop_point(get_last(step), dep_periapsis, arr_periapsis);
-	
-	sprintf(string, "%s\nDeparture dv: %.2f m/s\n", string, pp.dv_dep);
-	sprintf(string, "%sArrival dv: %.2f m/s  (Capture)\n", string, pp.dv_arr_cap);
-	sprintf(string, "%sArrival dv: %.2f m/s  (Circularization)\n\n--\n", string, pp.dv_arr_circ);
-	
-	step = get_first(step);
-	int step_id = 0;
-	
-	while(step != NULL) {
-		date_to_string(convert_JD_date(step->date, date_type), date_string, 1);
-		if(step_id == 0) sprintf(string, "%s\nDeparture", string);
-		else if(step->next == NULL) sprintf(string, "%s\nArrival", string);
-		else sprintf(string, "%s\nFly-By %d", string, step_id);
-		sprintf(string, "%s (%s):\nDate: %s  (T+%.2f days)\n", string, step->body->name, date_string, step->date-get_first(step)->date);
-		if(step_id == 0) {
-			sprintf(string, "%sPeriapsis: %.2fkm\n", string, dep_periapsis/1e3);
-		} else if(step->next == NULL) {
-			sprintf(string, "%sPeriapsis: %.2fkm\n", string, arr_periapsis/1e3);
-		} else {
-			Vector3 v_arr = step->v_arr;
-			Vector3 v_dep = step->next[0]->v_dep;
-			Vector3 v_body = step->v_body;
-			double rp = get_flyby_periapsis(v_arr, v_dep, v_body, step->body);
-			double incl = get_flyby_inclination(v_arr, v_dep, v_body, get_body_equatorial_plane(step->body));
-			sprintf(string, "%sPeriapsis: %.2fkm\nInclination: %.2f°\n", string, (rp-step->body->radius)/1e3, rad2deg(incl));
-		}
-		if(step->next != NULL) step = step->next[0];
-		else step = NULL;
-		step_id++;
-	}
-}
-
-void itinerary_step_parameters_to_string(char *s_labels, char *s_values, enum DateType date_type, double dep_periapsis, double arr_periapsis, struct ItinStep *step) {
-	if(step == NULL) {sprintf(s_labels,""); sprintf(s_values,""); return;}
-	HyperbolaParams hyp_params;
-
-	// is departure step
-	if(step->prev == NULL) {
-		hyp_params = get_hyperbola_params(vec3(0,0,0), step->next[0]->v_dep, step->v_body, step->body, dep_periapsis, HYP_DEPARTURE);
-		sprintf(s_labels, "Departure\n"
-						  "T+:\n"
-						  "RadPer:\n"
-						  "AltPer:\n"
-						  "Min Incl:\n\n"
-						  "C3Energy:\n"
-						  "RHA (out):\n"
-						  "DHA (out):");
-
-		sprintf(s_values, "\n0 days\n"
-						  "%.0f km\n"
-						  "%.0f km\n"
-						  "%.2f°\n\n"
-						  "%.2f km²/s²\n"
-						  "%.2f°\n"
-						  "%.2f°",
-				hyp_params.rp / 1000, (hyp_params.rp-step->body->radius) / 1000, fabs(rad2deg(angle_plane3_vec3(get_body_equatorial_plane(step->body), subtract_vec3(step->next[0]->v_dep, step->v_body)))), hyp_params.c3_energy / 1e6,
-				rad2deg(hyp_params.outgoing.bplane_angle), rad2deg(hyp_params.outgoing.decl));
-
-	} else if(step->num_next_nodes == 0) {
-		double dt_in_days = step->date - get_first(step)->date;
-		if(date_type == DATE_KERBAL) dt_in_days *= 4;
-		hyp_params = get_hyperbola_params(step->v_arr, vec3(0,0,0), step->v_body, step->body, arr_periapsis, HYP_ARRIVAL);
-		sprintf(s_labels, "Arrival\n"
-						  "T+:\n"
-						  "RadPer:\n"
-						  "AltPer:\n"
-						  "Min Incl:\n"
-						  "Max Incl:\n\n"
-						  "C3Energy:\n"
-						  "RHA (in):\n"
-						  "DHA (in):");
-
-		sprintf(s_values, "\n%.2f days\n"
-						  "%.0f km\n"
-						  "%.0f km\n"
-						  "%.2f°\n"
-						  "%.2f°\n\n"
-						  "%.2f km²/s²\n"
-						  "%.2f°\n"
-						  "%.2f°",
-				dt_in_days, hyp_params.rp / 1000, (hyp_params.rp-step->body->radius) / 1000, fabs(rad2deg(angle_plane3_vec3(get_body_equatorial_plane(step->body), subtract_vec3(step->v_arr, step->v_body)))), 180.0 - fabs(rad2deg(angle_plane3_vec3(get_body_equatorial_plane(step->body), subtract_vec3(step->v_arr, step->v_body)))), hyp_params.c3_energy / 1e6,
-				rad2deg(hyp_params.incoming.bplane_angle), rad2deg(hyp_params.incoming.decl));
-
-	} else {
-		if(step->body != NULL) {
-			Vector3 v_arr = step->v_arr;
-			Vector3 v_dep = step->next[0]->v_dep;
-			Vector3 v_body = step->v_body;
-			double incl = get_flyby_inclination(v_arr, v_dep, v_body, get_body_equatorial_plane(step->body));
-
-			hyp_params = get_hyperbola_params(step->v_arr, step->next[0]->v_dep,
-											  step->v_body, step->body, 0, HYP_FLYBY);
-			double dt_in_days = step->date - get_first(step)->date;
-			if(date_type == DATE_KERBAL) dt_in_days *= 4;
-
-			sprintf(s_labels, "Hyperbola\n"
-							  "T+:\n"
-							  "RadPer:\n"
-							  "AltPer:\n"
-							  "Inclination:\n\n"
-							  "C3Energy:\n"
-							  "RHA (in):\n"
-							  "DHA (in):\n"
-							  "BVAZI (in):\n"
-							  "RHA (out):\n"
-							  "DHA (out):\n"
-							  "BVAZI (out):");
-
-			sprintf(s_values, "\n%.2f days\n"
-							  "%.0f km\n"
-							  "%.0f km\n"
-							  "%.2f°\n\n"
-							  "%.2f km²/s²\n"
-							  "%.2f°\n"
-							  "%.2f°\n"
-							  "%.2f°\n"
-							  "%.2f°\n"
-							  "%.2f°\n"
-							  "%.2f°",
-					dt_in_days, hyp_params.rp / 1000, (hyp_params.rp-step->body->radius) / 1000, rad2deg(incl),
-					hyp_params.c3_energy / 1e6,
-					rad2deg(hyp_params.incoming.bplane_angle), rad2deg(hyp_params.incoming.decl),
-					rad2deg(hyp_params.incoming.bvazi),
-					rad2deg(hyp_params.outgoing.bplane_angle), rad2deg(hyp_params.outgoing.decl),
-					rad2deg(hyp_params.outgoing.bvazi));
-		} else {
-			double dt_in_days = step->date - get_first(step)->date;
-			if(date_type == DATE_KERBAL) dt_in_days *= 4;
-			double dist_to_sun = mag_vec3(step->r);
-
-			Vector3 orbit_prograde = step->v_arr;
-			Vector3 orbit_normal = cross_vec3(step->r, step->v_arr);
-			Vector3 orbit_radialin = cross_vec3(orbit_normal, step->v_arr);
-			Vector3 dv_vec = subtract_vec3(step->next[0]->v_dep, step->v_arr);
-
-			// dv vector in S/C coordinate system (prograde, radial in, normal) (sign it if projected vector more than 90° from target vector / pointing in opposite direction)
-			Vector3 dv_vec_sc = {
-					mag_vec3(proj_vec3_vec3(dv_vec, orbit_prograde)) * (angle_vec3_vec3(proj_vec3_vec3(dv_vec, orbit_prograde), orbit_prograde) < M_PI/2 ? 1 : -1),
-					mag_vec3(proj_vec3_vec3(dv_vec, orbit_radialin)) * (angle_vec3_vec3(proj_vec3_vec3(dv_vec, orbit_radialin), orbit_radialin) < M_PI/2 ? 1 : -1),
-					mag_vec3(proj_vec3_vec3(dv_vec, orbit_normal)) * (angle_vec3_vec3(proj_vec3_vec3(dv_vec, orbit_normal), orbit_normal) < M_PI/2 ? 1 : -1)
-			};
-
-			sprintf(s_labels, "DSM\n"
-							  "T+:\n"
-							  "Distance to the Sun:\n"
-							  "Dv Prograde:\n"
-							  "Dv Radial:\n"
-							  "Dv Normal:\n"
-							  "Total:");
-
-			sprintf(s_values, "\n%.2f days\n"
-							  "%.3f AU\n"
-							  "%.3f m/s\n"
-							  "%.3f m/s\n"
-							  "%.3f m/s\n"
-							  "%.3f m/s",
-					dt_in_days, dist_to_sun / 1.495978707e11, dv_vec_sc.x, dv_vec_sc.y, dv_vec_sc.z, mag_vec3(dv_vec_sc));
-		}
-	}
 }
 
 

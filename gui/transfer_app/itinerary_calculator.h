@@ -5,7 +5,7 @@
 #include "orbitlib.h"
 
 void init_itinerary_calculator(GtkBuilder *builder);
-void ic_change_date_type(enum DateType old_date_type, enum DateType new_date_type);
+void ic_change_date_system(DateSystem old_date_system, DateSystem new_date_system);
 void reset_ic();
 
 

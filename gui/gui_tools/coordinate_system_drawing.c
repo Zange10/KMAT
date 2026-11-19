@@ -7,7 +7,7 @@
 
 
 void get_coordinate_system_axis_ticks(CSAxisLabelType axis_label_type, int num_labels, double min_value, double max_value, double *p_value_tick, Datetime *p_date_tick, double *p_min_label) {
-	if(axis_label_type == CS_AXIS_NUMBER || axis_label_type == CS_AXIS_DURATION) {
+	if(axis_label_type == CS_AXIS_NUMBER) {
 		double tick_units[] = {1,2,5};
 		double tick = tick_units[0];
 		double tick_scale = 1e-9;
@@ -21,10 +21,11 @@ void get_coordinate_system_axis_ticks(CSAxisLabelType axis_label_type, int num_l
 		*p_value_tick = tick;
 		*p_min_label = (min_value == 0) ? tick : ceil(min_value/tick)*tick;
 	} else if(axis_label_type == CS_AXIS_DATE) {
+		DateSystem date_system = get_settings_datetime_system();
 		Datetime tick = {0, 0, 1};
 		double min_label = 0;
 		for(int i = 0; i < 3; i++) {
-			if(get_settings_datetime_type() != DATE_ISO && i == 1) continue; // kerbal date doesn't have months
+			if(get_settings_datetime_system().date_type != DATE_ISO && i == 1) continue; // kerbal date doesn't have months
 			tick = i == 0 ? (Datetime){0, 0, 1} : i == 1 ? (Datetime) {0, 1, 0} : (Datetime) {1, 0, 0};
 			int tick_scale = 0;
 			bool found_valid_tick = false;
@@ -40,8 +41,8 @@ void get_coordinate_system_axis_ticks(CSAxisLabelType axis_label_type, int num_l
 					default: tick_scale *= 2;
 				}
 				tick = (Datetime) {(tick.y != 0)*tick_scale, (tick.m != 0)*tick_scale, (tick.d != 0)*tick_scale};
-				Datetime min_date = convert_JD_date(min_value, get_settings_datetime_type());
-				Datetime min_x_date_label = (Datetime) {.date_type = get_settings_datetime_type()};
+				Datetime min_date = convert_JD_date(min_value, date_system);
+				Datetime min_x_date_label = (Datetime) {.date_system = date_system};
 
 				if(tick.y > 0) min_x_date_label.y = (int) ceil((double)min_date.y/tick.y)*tick.y;
 				else min_x_date_label.y = min_date.y;
@@ -59,10 +60,10 @@ void get_coordinate_system_axis_ticks(CSAxisLabelType axis_label_type, int num_l
 						tick.y*num_labels,
 						tick.m*num_labels,
 						tick.d*num_labels,
-						get_settings_datetime_type()
+						date_system
 				);
 				if(max_label > max_value) { found_valid_tick = true; break;}
-			} while((tick.d < 10 || get_settings_datetime_type() != DATE_ISO) && tick.d < 100 && tick.m < 6);
+			} while((tick.d < 10 || date_system.date_type != DATE_ISO) && tick.d < 100 && tick.m < 6);
 			if(found_valid_tick) break;
 		}
 		*p_date_tick = tick;
@@ -80,6 +81,7 @@ void draw_coordinate_system_axes(CoordinateSystem *coord_sys, int num_x_labels, 
 	cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
 	cairo_set_font_size(cr, 12.0);
 	int half_font_size = 5;
+	DateSystem date_system = get_settings_datetime_system();
 
 	// axes
 	draw_stroke(cr, vec2(origin.x, 0), vec2(origin.x, origin.y));
@@ -113,16 +115,14 @@ void draw_coordinate_system_axes(CoordinateSystem *coord_sys, int num_x_labels, 
 	for(int i = 0; i < num_x_labels; i++) {
 		double label = coord_sys->x_axis_type != CS_AXIS_DATE ?
 				min_x_label + i * x_label_tick :
-				jd_change_date(min_x_label, i*x_date_label_tick.y, i*x_date_label_tick.m, i*x_date_label_tick.d, get_settings_datetime_type());
+				jd_change_date(min_x_label, i*x_date_label_tick.y, i*x_date_label_tick.m, i*x_date_label_tick.d, date_system);
 		if(label < min.x) continue;
 		double x = (label-min.x)*m_x + origin.x;
 		cairo_set_source_rgb(cr, 1, 1, 1);
 		if(coord_sys->x_axis_type == CS_AXIS_NUMBER)
 			sprintf(string, "%g", label);
-		else if(coord_sys->x_axis_type == CS_AXIS_DURATION)
-			sprintf(string, "%g", get_settings_datetime_type() == DATE_KERBAL ? label*4 : label);
 		else if(coord_sys->x_axis_type == CS_AXIS_DATE)
-			date_to_string(convert_JD_date(label, get_settings_datetime_type()), string, 0);
+			date_to_string(convert_JD_date(label, date_system), string, 0);
 		draw_center_aligned_text(cr, x, x_label_y, string);
 		cairo_set_source_rgb(cr, 0, 0, 0);
 		draw_stroke(cr, vec2(x, origin.y), vec2(x, 0));
@@ -132,16 +132,14 @@ void draw_coordinate_system_axes(CoordinateSystem *coord_sys, int num_x_labels, 
 	for(int i = 0; i < num_y_labels; i++) {
 		double label = coord_sys->y_axis_type != CS_AXIS_DATE ?
 					   min_y_label + i * y_label_tick :
-					   jd_change_date(min_y_label, i*y_date_label_tick.y, i*y_date_label_tick.m, i*y_date_label_tick.d, get_settings_datetime_type());
+					   jd_change_date(min_y_label, i*y_date_label_tick.y, i*y_date_label_tick.m, i*y_date_label_tick.d, date_system);
 		if(label < min.y) continue;
 		double y = (label-min.y)*m_y + origin.y;
 		cairo_set_source_rgb(cr, 1, 1, 1);
 		if(coord_sys->y_axis_type == CS_AXIS_NUMBER)
 			sprintf(string, "%g", label);
-		else if(coord_sys->y_axis_type == CS_AXIS_DURATION)
-			sprintf(string, "%g", get_settings_datetime_type() == DATE_KERBAL ? label*4 : label);
 		else if(coord_sys->y_axis_type == CS_AXIS_DATE)
-			date_to_string(convert_JD_date(label, get_settings_datetime_type()), string, 0);
+			date_to_string(convert_JD_date(label, date_system), string, 0);
 		draw_right_aligned_text(cr, y_label_x, y+half_font_size, M_PI/4, string);
 		cairo_set_source_rgb(cr, 0, 0, 0);
 		draw_stroke(cr, vec2(origin.x, y), vec2(coord_sys->screen->width, y));
@@ -323,17 +321,13 @@ void draw_hover_position(CoordinateSystem *coord_sys, Vector2 mouse_pos) {
 	char string[32];
 	if(coord_sys->x_axis_type == CS_AXIS_NUMBER)
 		sprintf(string, "%g", data_loc.x);
-	else if(coord_sys->x_axis_type == CS_AXIS_DURATION)
-		sprintf(string, "%g", get_settings_datetime_type() == DATE_KERBAL ? data_loc.x*4 : data_loc.x);
 	else if(coord_sys->x_axis_type == CS_AXIS_DATE)
-		date_to_string(convert_JD_date(data_loc.x, get_settings_datetime_type()), string, 0);
+		date_to_string(convert_JD_date(data_loc.x, get_settings_datetime_system()), string, 0);
 	draw_center_aligned_text(cr, mouse_pos.x, x_label_y, string);
 	if(coord_sys->y_axis_type == CS_AXIS_NUMBER)
 		sprintf(string, "%g", data_loc.y);
-	else if(coord_sys->y_axis_type == CS_AXIS_DURATION)
-		sprintf(string, "%g", get_settings_datetime_type() == DATE_KERBAL ? data_loc.y*4 : data_loc.y);
 	else if(coord_sys->y_axis_type == CS_AXIS_DATE)
-		date_to_string(convert_JD_date(data_loc.y, get_settings_datetime_type()), string, 0);
+		date_to_string(convert_JD_date(data_loc.y, get_settings_datetime_system()), string, 0);
 	draw_right_aligned_text(cr, y_label_x, mouse_pos.y+half_font_size, M_PI/4, string);
 
 }

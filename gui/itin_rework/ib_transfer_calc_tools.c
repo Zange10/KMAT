@@ -482,7 +482,7 @@ DataArray2 * find_local_vinf_peak_array(double jd_dep, Body *dep_body, Body *arr
 				if(data[data_array2_size(array)-1].y > data[0].y) {
 					extr_idx = (int)data_array2_size(array)-1;
 				}
-				print_date(convert_JD_date(jd_dep, DATE_ISO), 0);
+				print_date(convert_JD_date(jd_dep, (DateSystem) {DATE_ISO}), 0);
 				printf("    |  %f   (%f)   |  %f  (%f)\n", dt0, dt0/86400, dt1, dt1/86400);
 				print_data_array2(array, "dur", "dv");
 			}
@@ -1331,7 +1331,7 @@ DataArray2 * calc_min_vinf_line(SegmentGroup *group, double jd_min_dep, double j
 		jd_dep = (data[i].x + data[i+1].x)/2;
 		double vinf_guess = (data[i].y + data[i+1].y)/2;
 
-		Datetime jd_dep_date = convert_JD_date(jd_dep, DATE_ISO);
+		Datetime jd_dep_date = convert_JD_date(jd_dep, (DateSystem) {DATE_ISO});
 
 		// if(jd_dep > jd_date) {
 		// 	print_date(convert_JD_date(data[i].x, DATE_ISO), 0);

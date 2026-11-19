@@ -243,9 +243,9 @@ void update_db_box() {
 				row+=2; added_events++;
 				char date_string[25];
 				if(init_event == NULL || init_event->id == events[j].id)
-					date_to_string(convert_JD_date(events[j].epoch, DATE_ISO), date_string, 1);
+					date_to_string(convert_JD_date(events[j].epoch, (DateSystem) {DATE_ISO}), date_string, 1);
 				else {
-					struct Datetime date = get_date_difference_from_epochs(init_event->epoch, events[j].epoch, DATE_ISO);
+					struct Datetime date = get_date_difference_from_epochs(init_event->epoch, events[j].epoch, (DateSystem) {DATE_ISO});
 					if(events[j].epoch < init_event->epoch)
 						sprintf(date_string, "T-% 4dd %02d:%02d:%02d", -date.d, -date.h, -date.min, (int) -date.s);
 					else

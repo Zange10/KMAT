@@ -6,7 +6,7 @@
 #include "orbitlib.h"
 
 void init_transfer_planner(GtkBuilder *builder);
-void tp_change_date_type(enum DateType old_date_type, enum DateType new_date_type);
+void tp_change_date_system(DateSystem old_date_system, DateSystem new_date_system);
 void update();
 void update_date_label();
 void update_transfer_panel();

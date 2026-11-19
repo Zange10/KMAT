@@ -6,6 +6,7 @@
 #include "gui/css_loader.h"
 #include "tools/file_io.h"
 #include "gui/info_win_manager.h"
+#include "orbit_calculator/itin_print_tool.h"
 
 #include <string.h>
 #include <gtk/gtk.h>
@@ -41,7 +42,7 @@ GObject *vp_tp_bodies;
 GtkWidget *grid_tp_bodies;
 
 gboolean *body_show_status_tp, fix_tfbody;
-double current_date_tp;
+double tp_current_t;
 
 enum LastTransferType tp_last_transfer_type;
 
@@ -58,8 +59,7 @@ void on_tp_screen_mouse_move(GtkWidget *widget, GdkEventButton *event, gpointer 
 
 
 void init_transfer_planner(GtkBuilder *builder) {
-	struct Datetime date = {1950, 1, 1, 0, 0, 0};
-	current_date_tp = convert_date_JD(date);
+	tp_current_t = 0;
 
 	remove_all_transfers();
 	tp_last_transfer_type = TF_FLYBY;
@@ -114,20 +114,21 @@ void update_tp_system_view() {
 	clear_camera_screen(tp_system_camera);
 	if(tp_system == NULL) return;
 
-	draw_body(tp_system_camera, tp_system, tp_system->cb, current_date_tp);
+	draw_body(tp_system_camera, tp_system, tp_system->cb, tp_current_t);
 
 	for(int i = 0; i < tp_system->num_bodies; i++) {
 		if(!body_show_status_tp[i]) continue;
-		draw_body(tp_system_camera, tp_system, tp_system->bodies[i], current_date_tp);
-		struct Orbit orbit = tp_system->bodies[i]->orbit;
+		draw_body(tp_system_camera, tp_system, tp_system->bodies[i], tp_current_t);
+		Orbit orbit = tp_system->bodies[i]->orbit;
 		if(tp_system->prop_method == EPHEMS) {
-			struct OSV body_osv = osv_from_ephem(tp_system->bodies[i]->ephem, tp_system->bodies[i]->num_ephems, current_date_tp, tp_system->cb);
+			double epoch = seconds2epoch(tp_current_t, tp_system->ut0, get_settings_datetime_system());
+			OSV body_osv = osv_from_ephem(tp_system->bodies[i]->ephem, tp_system->bodies[i]->num_ephems, epoch, tp_system->cb);
 			orbit = constr_orbit_from_osv(body_osv.r, body_osv.v, tp_system->cb);
 		}
 		draw_orbit(tp_system_camera, orbit);
 	}
 
-	draw_itinerary(tp_system_camera, tp_system, curr_transfer_tp, current_date_tp);
+	draw_itinerary(tp_system_camera, tp_system, curr_transfer_tp, tp_current_t);
 
 	draw_camera_image(tp_system_camera);
 }
@@ -167,6 +168,7 @@ G_MODULE_EXPORT void on_tp_system_change() {
 	tp_system = get_available_systems()[gtk_combo_box_get_active(GTK_COMBO_BOX(cb_tp_system))];
 	update_central_body_dropdown(GTK_COMBO_BOX(cb_tp_central_body), tp_system);
 	update_camera_to_celestial_system(tp_system_camera, tp_system, deg2rad(90), 0);
+	tp_current_t = 0;
 	remove_all_transfers();
 	tp_update_bodies();
 	update();
@@ -229,15 +231,16 @@ void update_itinerary() {
 		tp_dep_periapsis = get_first(curr_transfer_tp)->body->atmo_alt + 50e3;
 		tp_arr_periapsis = get_last(curr_transfer_tp)->body->atmo_alt + 50e3;
 	}
-	update_itin_body_osvs(get_first(curr_transfer_tp), tp_system);
+	update_itin_body_osvs(get_first(curr_transfer_tp));
 	calc_itin_v_vectors_from_dates_and_r(get_first(curr_transfer_tp), tp_system);
 	update();
 }
 
 void sort_transfer_dates(struct ItinStep *tf) {
 	if(tf == NULL) return;
+	double seconds_per_day = secs_per_day(get_settings_datetime_system());
 	while(tf->next != NULL) {
-		if(tf->next[0]->date <= tf->date) tf->next[0]->date = tf->date+1;
+		if(tf->next[0]->t <= tf->t) tf->next[0]->t = tf->t+seconds_per_day;
 		tf = tf->next[0];
 	}
 	update_itinerary();
@@ -259,19 +262,21 @@ void update_date_label() {
 	char time_string[20];
 	char date_string[20];
 	char clock_string[20];
-	date_to_string(convert_JD_date(current_date_tp, get_settings_datetime_type()), date_string, 0);
-	clocktime_to_string(convert_JD_date(current_date_tp, get_settings_datetime_type()), clock_string, 0);
+	double epoch = seconds2epoch(tp_current_t, tp_system->ut0, get_settings_datetime_system());
+	date_to_string(convert_JD_date(epoch, get_settings_datetime_system()), date_string, 0);
+	clocktime_to_string(convert_JD_date(epoch, get_settings_datetime_system()), clock_string, 0);
 	sprintf(time_string, "%s %s", date_string, clock_string);
 	gtk_label_set_text(GTK_LABEL(lb_tp_date), time_string);
 }
 
 void update_transfer_panel() {
 	if(curr_transfer_tp == NULL) {
-		gtk_button_set_label(GTK_BUTTON(tb_tp_tfdate), get_settings_datetime_type() == DATE_ISO ? "0000-00-00" : "0000-000");
+		gtk_button_set_label(GTK_BUTTON(tb_tp_tfdate), get_settings_datetime_system().date_type == DATE_ISO ? "0000-00-00" : "0000-000");
 		update_body_dropdown(GTK_COMBO_BOX(cb_tp_tfbody), NULL);
 		fix_tfbody = TRUE;
 	} else {
-		struct Datetime date = convert_JD_date(curr_transfer_tp->date, get_settings_datetime_type());
+		double epoch = seconds2epoch(curr_transfer_tp->t, tp_system->ut0, get_settings_datetime_system());
+		Datetime date = convert_JD_date(epoch, get_settings_datetime_system());
 		char date_string[10];
 		date_to_string(date, date_string, 0);
 		gtk_button_set_label(GTK_BUTTON(tb_tp_tfdate), date_string);
@@ -285,7 +290,7 @@ void update_transfer_panel() {
 		gtk_label_set_label(GTK_LABEL(lb_tp_total_dv), s_dv);
 		if(curr_transfer_tp->prev != NULL || curr_transfer_tp->num_next_nodes > 0) {
 			char s_tfprop_labels[200], s_tfprop_values[100];
-			itinerary_step_parameters_to_string(s_tfprop_labels, s_tfprop_values, get_settings_datetime_type(), tp_dep_periapsis, tp_arr_periapsis, curr_transfer_tp);
+			itinerary_step_parameters_to_string(s_tfprop_labels, s_tfprop_values, get_settings_datetime_system(), tp_dep_periapsis, tp_arr_periapsis, curr_transfer_tp);
 			gtk_label_set_label(GTK_LABEL(lb_tp_param_labels), s_tfprop_labels);
 			gtk_label_set_label(GTK_LABEL(lb_tp_param_values), s_tfprop_values);
 		} else {
@@ -363,49 +368,55 @@ G_MODULE_EXPORT void on_body_toggle(GtkWidget* widget, gpointer data) {
 
 
 
-void tp_change_date_type(enum DateType old_date_type, enum DateType new_date_type) {
-	change_label_date_type(lb_tp_date, old_date_type, new_date_type);
-	if(curr_transfer_tp != NULL) change_button_date_type(tb_tp_tfdate, old_date_type, new_date_type);
-	current_date_tp = convert_date_JD(change_date_type(convert_JD_date(current_date_tp, old_date_type), new_date_type));
+void tp_change_date_system(DateSystem old_date_system, DateSystem new_date_system) {
+	change_label_date_system(lb_tp_date, old_date_system, new_date_system);
+	if(curr_transfer_tp != NULL) change_button_date_system(tb_tp_tfdate, old_date_system, new_date_system);
 	
 	if(strcmp(gtk_widget_get_name(GTK_WIDGET(bt_tp_10y6hp)), "+10Y") == 0) {
-		gtk_button_set_label(GTK_BUTTON(bt_tp_1m30d10minp), new_date_type == DATE_ISO ? "+1M" : "+30D");
-		gtk_widget_set_name(GTK_WIDGET(bt_tp_1m30d10minp), new_date_type == DATE_ISO ? "+1M" : "+30D");
-		gtk_button_set_label(GTK_BUTTON(bt_tp_1m30d10minm), new_date_type == DATE_ISO ? "-1M" : "-30D");
-		gtk_widget_set_name(GTK_WIDGET(bt_tp_1m30d10minm), new_date_type == DATE_ISO ? "-1M" : "-30D");
+		gtk_button_set_label(GTK_BUTTON(bt_tp_1m30d10minp), new_date_system.date_type == DATE_ISO ? "+1M" : "+30D");
+		gtk_widget_set_name(GTK_WIDGET(bt_tp_1m30d10minp), new_date_system.date_type == DATE_ISO ? "+1M" : "+30D");
+		gtk_button_set_label(GTK_BUTTON(bt_tp_1m30d10minm), new_date_system.date_type == DATE_ISO ? "-1M" : "-30D");
+		gtk_widget_set_name(GTK_WIDGET(bt_tp_1m30d10minm), new_date_system.date_type == DATE_ISO ? "-1M" : "-30D");
 	}
 	update();
 }
 
 G_MODULE_EXPORT void on_change_date(GtkWidget* widget, gpointer data) {
 	const char *name = gtk_widget_get_name(widget);
+
+	DateSystem date_system = get_settings_datetime_system();
+	double epoch = seconds2epoch(tp_current_t, tp_system->ut0, date_system);
+	int hrs = hrs_per_day(get_settings_datetime_system());
+
 	// Date
-	if		(strcmp(name, "+10Y") == 0) current_date_tp = jd_change_date(current_date_tp, 10, 0, 0, get_settings_datetime_type());
-	else if	(strcmp(name,  "+1Y") == 0) current_date_tp = jd_change_date(current_date_tp, 1, 0, 0, get_settings_datetime_type());
-	else if	(strcmp(name,  "+1M") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 1, 0, get_settings_datetime_type());
-	else if	(strcmp(name,  "+30D") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0, 30, get_settings_datetime_type());
-	else if	(strcmp(name,  "+1D") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0, 1, get_settings_datetime_type());
-	else if	(strcmp(name, "-10Y") == 0) current_date_tp = jd_change_date(current_date_tp, -10, 0, 0, get_settings_datetime_type());
-	else if	(strcmp(name,  "-1Y") == 0) current_date_tp = jd_change_date(current_date_tp, -1, 0, 0, get_settings_datetime_type());
-	else if	(strcmp(name,  "-1M") == 0) current_date_tp = jd_change_date(current_date_tp, 0, -1, 0, get_settings_datetime_type());
-	else if	(strcmp(name, "-30D") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0, -30, get_settings_datetime_type());
-	else if	(strcmp(name,  "-1D") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0, -1, get_settings_datetime_type());
+	if		(strcmp(name, "+10Y") == 0) epoch = jd_change_date(epoch,  10,  0,   0, get_settings_datetime_system());
+	else if	(strcmp(name,  "+1Y") == 0) epoch = jd_change_date(epoch,   1,  0,   0, get_settings_datetime_system());
+	else if	(strcmp(name,  "+1M") == 0) epoch = jd_change_date(epoch,   0,  1,   0, get_settings_datetime_system());
+	else if	(strcmp(name, "+30D") == 0) epoch = jd_change_date(epoch,   0,  0,  30, get_settings_datetime_system());
+	else if	(strcmp(name,  "+1D") == 0) epoch = jd_change_date(epoch,   0,  0,   1, get_settings_datetime_system());
+	else if	(strcmp(name, "-10Y") == 0) epoch = jd_change_date(epoch, -10,  0,   0, get_settings_datetime_system());
+	else if	(strcmp(name,  "-1Y") == 0) epoch = jd_change_date(epoch,  -1,  0,   0, get_settings_datetime_system());
+	else if	(strcmp(name,  "-1M") == 0) epoch = jd_change_date(epoch,   0, -1,   0, get_settings_datetime_system());
+	else if	(strcmp(name, "-30D") == 0) epoch = jd_change_date(epoch,   0,  0, -30, get_settings_datetime_system());
+	else if	(strcmp(name,  "-1D") == 0) epoch = jd_change_date(epoch,   0,  0,  -1, get_settings_datetime_system());
 	// Clocktime
-	else if	(strcmp(name,  "+6h") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0,  6.0/24, get_settings_datetime_type());
-	else if	(strcmp(name,  "-6h") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0, -6.0/24, get_settings_datetime_type());
-	else if	(strcmp(name,  "+1h") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0,  1.0/24, get_settings_datetime_type());
-	else if	(strcmp(name,  "-1h") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0, -1.0/24, get_settings_datetime_type());
-	else if	(strcmp(name, "+10m") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0,  10.0/(24*60), get_settings_datetime_type());
-	else if	(strcmp(name, "-10m") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0, -10.0/(24*60), get_settings_datetime_type());
-	else if	(strcmp(name,  "+1m") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0,  1.0/(24*60), get_settings_datetime_type());
-	else if	(strcmp(name,  "-1m") == 0) current_date_tp = jd_change_date(current_date_tp, 0, 0, -1.0/(24*60), get_settings_datetime_type());
+	else if	(strcmp(name,  "+6h") == 0) epoch = jd_change_date(epoch, 0, 0,  6.0/hrs, get_settings_datetime_system());
+	else if	(strcmp(name,  "-6h") == 0) epoch = jd_change_date(epoch, 0, 0, -6.0/hrs, get_settings_datetime_system());
+	else if	(strcmp(name,  "+1h") == 0) epoch = jd_change_date(epoch, 0, 0,  1.0/hrs, get_settings_datetime_system());
+	else if	(strcmp(name,  "-1h") == 0) epoch = jd_change_date(epoch, 0, 0, -1.0/hrs, get_settings_datetime_system());
+	else if	(strcmp(name, "+10m") == 0) epoch = jd_change_date(epoch, 0, 0,  10.0/(hrs*60), get_settings_datetime_system());
+	else if	(strcmp(name, "-10m") == 0) epoch = jd_change_date(epoch, 0, 0, -10.0/(hrs*60), get_settings_datetime_system());
+	else if	(strcmp(name,  "+1m") == 0) epoch = jd_change_date(epoch, 0, 0,  1.0/(hrs*60), get_settings_datetime_system());
+	else if	(strcmp(name,  "-1m") == 0) epoch = jd_change_date(epoch, 0, 0, -1.0/(hrs*60), get_settings_datetime_system());
+
+	tp_current_t = epoch2seconds(epoch, tp_system->ut0, date_system);
 
 	if(curr_transfer_tp != NULL && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate))) {
-		if(curr_transfer_tp->prev != NULL && current_date_tp <= curr_transfer_tp->prev->date) {
+		if(curr_transfer_tp->prev != NULL && tp_current_t <= curr_transfer_tp->prev->t) {
 			gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate), 0);
 			return;
 		}
-		curr_transfer_tp->date = current_date_tp;
+		curr_transfer_tp->t = tp_current_t;
 		sort_transfer_dates(get_first(curr_transfer_tp));
 	}
 
@@ -413,14 +424,15 @@ G_MODULE_EXPORT void on_change_date(GtkWidget* widget, gpointer data) {
 }
 
 G_MODULE_EXPORT void on_tp_reset_clocktime(GtkWidget* widget, gpointer data) {
-	Datetime datetime = convert_JD_date(current_date_tp, get_settings_datetime_type());
-	current_date_tp = convert_date_JD((Datetime){datetime.y, datetime.m, datetime.d});
+	double epoch = seconds2epoch(tp_current_t, tp_system->ut0, get_settings_datetime_system());
+	epoch = floor(epoch);
+	tp_current_t = epoch2seconds(epoch, tp_system->ut0, get_settings_datetime_system());
 	if(curr_transfer_tp != NULL && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate))) {
-		if(curr_transfer_tp->prev != NULL && current_date_tp <= curr_transfer_tp->prev->date) {
+		if(curr_transfer_tp->prev != NULL && tp_current_t <= curr_transfer_tp->prev->t) {
 			gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate), 0);
 			return;
 		}
-		curr_transfer_tp->date = current_date_tp;
+		curr_transfer_tp->t = tp_current_t;
 		sort_transfer_dates(get_first(curr_transfer_tp));
 	}
 	
@@ -454,10 +466,10 @@ G_MODULE_EXPORT void on_tp_switch_clocktime_date(GtkWidget* widget, gpointer dat
 		gtk_widget_set_name(GTK_WIDGET(bt_tp_1y1hp), "+1Y");
 		gtk_button_set_label(GTK_BUTTON(bt_tp_1y1hm), "-1Y");
 		gtk_widget_set_name(GTK_WIDGET(bt_tp_1y1hm), "-1Y");
-		gtk_button_set_label(GTK_BUTTON(bt_tp_1m30d10minp), get_settings_datetime_type() == DATE_ISO ? "+1M" : "+30D");
-		gtk_widget_set_name(GTK_WIDGET(bt_tp_1m30d10minp), get_settings_datetime_type() == DATE_ISO ? "+1M" : "+30D");
-		gtk_button_set_label(GTK_BUTTON(bt_tp_1m30d10minm), get_settings_datetime_type() == DATE_ISO ? "-1M" : "-30D");
-		gtk_widget_set_name(GTK_WIDGET(bt_tp_1m30d10minm), get_settings_datetime_type() == DATE_ISO ? "-1M" : "-30D");
+		gtk_button_set_label(GTK_BUTTON(bt_tp_1m30d10minp), get_settings_datetime_system().date_type == DATE_ISO ? "+1M" : "+30D");
+		gtk_widget_set_name(GTK_WIDGET(bt_tp_1m30d10minp), get_settings_datetime_system().date_type == DATE_ISO ? "+1M" : "+30D");
+		gtk_button_set_label(GTK_BUTTON(bt_tp_1m30d10minm), get_settings_datetime_system().date_type == DATE_ISO ? "-1M" : "-30D");
+		gtk_widget_set_name(GTK_WIDGET(bt_tp_1m30d10minm), get_settings_datetime_system().date_type == DATE_ISO ? "-1M" : "-30D");
 		gtk_button_set_label(GTK_BUTTON(bt_tp_1d1minp), "+1D");
 		gtk_widget_set_name(GTK_WIDGET(bt_tp_1d1minp), "+1D");
 		gtk_button_set_label(GTK_BUTTON(bt_tp_1d1minm), "-1D");
@@ -470,7 +482,7 @@ G_MODULE_EXPORT void on_prev_transfer(GtkWidget* widget, gpointer data) {
 	if(curr_transfer_tp == NULL) return;
 	if(curr_transfer_tp->prev != NULL) curr_transfer_tp = curr_transfer_tp->prev;
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate), 0);
-	current_date_tp = curr_transfer_tp->date;
+	tp_current_t = curr_transfer_tp->t;
 	update();
 }
 
@@ -478,7 +490,7 @@ G_MODULE_EXPORT void on_next_transfer(GtkWidget* widget, gpointer data) {
 	if(curr_transfer_tp == NULL) return;
 	if(curr_transfer_tp->next != NULL) curr_transfer_tp = curr_transfer_tp->next[0];
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate), 0);
-	current_date_tp = curr_transfer_tp->date;
+	tp_current_t = curr_transfer_tp->t;
 	update();
 }
 
@@ -505,13 +517,13 @@ G_MODULE_EXPORT void on_toggle_transfer_date_lock(GtkWidget* widget, gpointer da
 	if(curr_transfer_tp->body == NULL)
 		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate), 0);
 	if(curr_transfer_tp != NULL && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate)))
-		current_date_tp = curr_transfer_tp->date;
+		tp_current_t = curr_transfer_tp->t;
 	update_itinerary();
 }
 
 G_MODULE_EXPORT void on_goto_transfer_date(GtkWidget* widget, gpointer data) {
 	if(curr_transfer_tp == NULL) return;
-	current_date_tp = curr_transfer_tp->date;
+	tp_current_t = curr_transfer_tp->t;
 	update_itinerary();
 }
 
@@ -526,15 +538,16 @@ G_MODULE_EXPORT void on_add_transfer(GtkWidget* widget, gpointer data) {
 	struct ItinStep *next = (curr_transfer_tp != NULL && curr_transfer_tp->next != NULL) ? curr_transfer_tp->next[0] : NULL;
 
 	// date
-	new_transfer->date = current_date_tp;
+	new_transfer->t = tp_current_t;
+	double seconds_per_day = secs_per_day(get_settings_datetime_system());
 	if(curr_transfer_tp != NULL) {
-		if(current_date_tp <= curr_transfer_tp->date) new_transfer->date = curr_transfer_tp->date + 1;
+		if(tp_current_t <= curr_transfer_tp->t) new_transfer->t = curr_transfer_tp->t + seconds_per_day;
 		if(next != NULL) {
-			if(next->date - curr_transfer_tp->date < 2) {
+			if(next->t - curr_transfer_tp->t < 2*seconds_per_day) {
 				free(new_transfer);
 				return;    // no space between this and next transfer...
 			}
-			if(new_transfer->date >= next->date) new_transfer->date = next->date - 1;
+			if(new_transfer->t >= next->t) new_transfer->t = next->t - seconds_per_day;
 		}
 	}
 
@@ -557,7 +570,7 @@ G_MODULE_EXPORT void on_add_transfer(GtkWidget* widget, gpointer data) {
 	update_itinerary();
 
 	curr_transfer_tp = new_transfer;
-	current_date_tp = curr_transfer_tp->date;
+	tp_current_t = curr_transfer_tp->t;
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate), 0);
 	update_itinerary();
 }
@@ -583,7 +596,7 @@ G_MODULE_EXPORT void on_remove_transfer(GtkWidget* widget, gpointer data) {
 
 	free(rem_transfer->next);
 	free(rem_transfer);
-	if(curr_transfer_tp != NULL) current_date_tp = curr_transfer_tp->date;
+	if(curr_transfer_tp != NULL) tp_current_t = curr_transfer_tp->t;
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate), 0);
 	update();
 }
@@ -603,7 +616,7 @@ int find_closest_transfer(struct ItinStep *step) {
 		copy_step_body_vectors_and_date(new_step, step);
 		for(int i = 0; i < temp->num_next_nodes; i++) free(temp->next[i]);
 		free(temp->next);
-		current_date_tp = step->date;
+		tp_current_t = step->t;
 		free(temp);
 		sort_transfer_dates(step);
 		return 1;
@@ -623,7 +636,7 @@ G_MODULE_EXPORT void on_find_closest_transfer(GtkWidget* widget, gpointer data) 
 G_MODULE_EXPORT void on_show_itin_overview() {
 	if(curr_transfer_tp == NULL) return;
 	char text[10000];
-	itinerary_short_overview_to_string(curr_transfer_tp, get_settings_datetime_type(), tp_dep_periapsis, tp_arr_periapsis, text);
+	itinerary_short_overview_to_string(curr_transfer_tp, tp_system, get_settings_datetime_system(), tp_dep_periapsis, tp_arr_periapsis, text);
 //	itinerary_detailed_overview_to_string(curr_transfer_tp, get_settings_datetime_type(), tp_dep_periapsis, tp_arr_periapsis, text);
 	show_msg_window(text);
 }
@@ -689,10 +702,10 @@ G_MODULE_EXPORT void on_load_itinerary(GtkWidget* widget, gpointer data) {
 	tp_system = NULL;
 	if(gtk_combo_box_get_active(GTK_COMBO_BOX(cb_tp_system)) == get_num_available_systems()) remove_combobox_last_entry(GTK_COMBO_BOX(cb_tp_system));
 
-	struct ItinLoadFileResults load_results = load_single_itinerary_from_bfile(filepath);
-	curr_transfer_tp = get_first(load_results.itin);
+	ItinsLoadFileResults load_results = load_itineraries_from_bfile(filepath, true);
+	curr_transfer_tp = get_first(load_results.itin.departure);
 	tp_system = load_results.system;
-	current_date_tp = curr_transfer_tp->date;
+	tp_current_t = curr_transfer_tp->t;
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tb_tp_tfdate), 0);
 	tp_update_bodies();
 	update_itinerary();
@@ -707,6 +720,7 @@ G_MODULE_EXPORT void on_load_itinerary(GtkWidget* widget, gpointer data) {
 	struct ItinStep *step2pr = get_first(curr_transfer_tp);
 	HyperbolaParams hyp_params = get_hyperbola_params(vec3(0,0,0), step2pr->next[0]->v_dep, step2pr->v_body,
 																		   step2pr->body, 200e3, HYP_DEPARTURE);
+	double epoch = seconds2epoch(step2pr->t, tp_system->ut0, get_settings_datetime_system());
 	printf("\nDeparture Hyperbola %s\n"
 		   "Date: %f\n"
 		   "OutgoingRadPer: %f km\n"
@@ -715,7 +729,7 @@ G_MODULE_EXPORT void on_load_itinerary(GtkWidget* widget, gpointer data) {
 		   "OutgoingDHA: %f°\n"
 		   "OutgoingBVAZI: -°\n"
 		   "TA: 0.0°\n",
-		   step2pr->body->name, step2pr->date, hyp_params.rp/1000, hyp_params.c3_energy/1e6,
+		   step2pr->body->name, epoch, hyp_params.rp/1000, hyp_params.c3_energy/1e6,
 		   rad2deg(hyp_params.outgoing.bplane_angle), rad2deg(hyp_params.outgoing.decl));
 	
 	step2pr = step2pr->next[0];
@@ -727,7 +741,8 @@ G_MODULE_EXPORT void on_load_itinerary(GtkWidget* widget, gpointer data) {
 			double incl = get_flyby_inclination(v_arr, v_dep, v_body, get_body_equatorial_plane(step2pr->body));
 
 			hyp_params = get_hyperbola_params(step2pr->v_arr, step2pr->next[0]->v_dep, step2pr->v_body, step2pr->body, 0, HYP_FLYBY);
-			double dt_in_days = step2pr->date - step2pr->prev->date;
+			double dt_in_days = (step2pr->t - step2pr->prev->t)/secs_per_day(get_settings_datetime_system());
+			epoch = seconds2epoch(step2pr->t, tp_system->ut0, get_settings_datetime_system());
 
 			printf("\nFly-by Hyperbola %s (Travel Time: %.2f days)\n"
 				   "Date: %f\n"
@@ -741,7 +756,7 @@ G_MODULE_EXPORT void on_load_itinerary(GtkWidget* widget, gpointer data) {
 				   "OutgoingDHA: %f°\n"
 				   "OutgoingBVAZI: %f°\n"
 				   "TA: 0.0°\n",
-				   step2pr->body->name, dt_in_days, step2pr->date, hyp_params.rp / 1000, rad2deg(incl),
+				   step2pr->body->name, dt_in_days, epoch, hyp_params.rp / 1000, rad2deg(incl),
 				   hyp_params.c3_energy / 1e6,
 				   rad2deg(hyp_params.incoming.bplane_angle), rad2deg(hyp_params.incoming.decl),
 				   rad2deg(hyp_params.incoming.bvazi),
@@ -749,7 +764,8 @@ G_MODULE_EXPORT void on_load_itinerary(GtkWidget* widget, gpointer data) {
 				   rad2deg(hyp_params.outgoing.bvazi));
 			step2pr = step2pr->next[0];
 		} else {
-			double dt_in_days = step2pr->date - step2pr->prev->date;
+			double dt_in_days = (step2pr->t - step2pr->prev->t)/secs_per_day(get_settings_datetime_system());
+			epoch = seconds2epoch(step2pr->t, tp_system->ut0, get_settings_datetime_system());
 			double dist_to_sun = mag_vec3(step2pr->r);
 
 			Vector3 orbit_prograde = step2pr->v_arr;
@@ -771,12 +787,13 @@ G_MODULE_EXPORT void on_load_itinerary(GtkWidget* widget, gpointer data) {
 				   "Dv Radial: %f m/s\n"
 				   "Dv Normal: %f m/s\n"
 				   "Total: %f m/s\n",
-				   dt_in_days, step2pr->date, dist_to_sun / 1.495978707e11, dv_vec_sc.x, dv_vec_sc.y, dv_vec_sc.z, mag_vec3(dv_vec_sc));
+				   dt_in_days, epoch, dist_to_sun / 1.495978707e11, dv_vec_sc.x, dv_vec_sc.y, dv_vec_sc.z, mag_vec3(dv_vec_sc));
 			step2pr = step2pr->next[0];
 		}
 	}
-	
-	double dt_in_days = step2pr->date - step2pr->prev->date;
+
+	double dt_in_days = (step2pr->t - step2pr->prev->t)/secs_per_day(get_settings_datetime_system());
+	epoch = seconds2epoch(step2pr->t, tp_system->ut0, get_settings_datetime_system());
 	hyp_params = get_hyperbola_params(step2pr->v_arr, vec3(0,0,0), step2pr->v_body, step2pr->body, 200e3, HYP_ARRIVAL);
 	printf("\nArrival Hyperbola %s (Travel Time: %.2f days)\n"
 		   "Date: %f\n"
@@ -786,7 +803,7 @@ G_MODULE_EXPORT void on_load_itinerary(GtkWidget* widget, gpointer data) {
 		   "IncomingDHA: %f°\n"
 		   "IncomingBVAZI: -°\n"
 		   "TA: 0.0°\n",
-		   step2pr->body->name, dt_in_days, step2pr->date, hyp_params.rp/1000, hyp_params.c3_energy/1e6,
+		   step2pr->body->name, dt_in_days, epoch, hyp_params.rp/1000, hyp_params.c3_energy/1e6,
 		   rad2deg(hyp_params.incoming.bplane_angle), rad2deg(hyp_params.incoming.decl));
 }
 

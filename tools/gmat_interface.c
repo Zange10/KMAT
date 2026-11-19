@@ -3,6 +3,8 @@
 #include <math.h>
 #include <time.h>
 
+#include "gui/settings.h"
+
 
 char *body_name[] = {
 		"Sun",
@@ -172,10 +174,14 @@ void create_gmat_header(FILE *filePointer, int num_steps, struct ItinStep *step2
 	}
 	fprintf(filePointer, "\n");
 	step2pr = get_first(step2pr);
-	date_to_string(convert_JD_date(step2pr->date, 0), timeString, 1);
+	CelestSystem *system = step2pr->body->orbit.cb->system;
+	DateSystem date_system = (DateSystem) {DATE_ISO};
+	double epoch = seconds2epoch(step2pr->t, system->ut0, date_system);
+	date_to_string(convert_JD_date(epoch, date_system), timeString, 1);
 	fprintf(filePointer, "%% Departure: \t%s\n", timeString);
 	step2pr = get_last(step2pr);
-	date_to_string(convert_JD_date(step2pr->date, 0), timeString, 1);
+	epoch = seconds2epoch(step2pr->t, system->ut0, date_system);
+	date_to_string(convert_JD_date(epoch, date_system), timeString, 1);
 	fprintf(filePointer, "%% Arrival: \t\t%s (Estimated)\n", timeString);
 	fprintf(filePointer, "%% ------------------------------------------------\n");
 }
@@ -349,8 +355,10 @@ void set_gmat_sc_initial_guess(FILE *filePointer, const char *var, struct ItinSt
 		hyp_params = get_hyperbola_params(step2pr->v_arr, step2pr->next[0]->v_dep, step2pr->v_body, step2pr->body, 0, HYP_FLYBY);
 	}
 
-
-	fprintf(filePointer, "\t%s_epoch = %f\n", var, step2pr->date-gmat_jd_mod);
+	CelestSystem *system = get_first(step2pr)->body->orbit.cb->system;
+	DateSystem date_system = (DateSystem) {DATE_ISO};
+	double epoch = seconds2epoch(step2pr->t, system->ut0, date_system);
+	fprintf(filePointer, "\t%s_epoch = %f\n", var, epoch-gmat_jd_mod);
 	fprintf(filePointer, "\t%s_c3 = %f\n", var, hyp_params.c3_energy/1e6);
 	fprintf(filePointer, "\t%s_rha = %f\n", var, rad2deg(hyp_params.incoming.bplane_angle));
 	fprintf(filePointer, "\t%s_dha = %f\n", var, rad2deg(hyp_params.incoming.decl));

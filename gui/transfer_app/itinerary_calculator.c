@@ -63,10 +63,10 @@ void init_itinerary_calculator(GtkBuilder *builder) {
 	}
 }
 
-void ic_change_date_type(enum DateType old_date_type, enum DateType new_date_type) {
-	change_text_field_date_type(tf_ic_mindepdate, old_date_type, new_date_type);
-	change_text_field_date_type(tf_ic_maxdepdate, old_date_type, new_date_type);
-	change_text_field_date_type(tf_ic_maxarrdate, old_date_type, new_date_type);
+void ic_change_date_system(DateSystem old_date_system, DateSystem new_date_system) {
+	change_text_field_date_system(tf_ic_mindepdate, old_date_system, new_date_system);
+	change_text_field_date_system(tf_ic_maxdepdate, old_date_system, new_date_system);
+	change_text_field_date_system(tf_ic_maxarrdate, old_date_system, new_date_system);
 }
 
 
@@ -125,7 +125,7 @@ void save_itineraries_ic(struct ItinStep **departures, int num_deps, int num_nod
 	if(departures == NULL || num_deps == 0) return;
 	char filepath[255];
 	if(!get_path_from_file_chooser(filepath,  ".itins", GTK_FILE_CHOOSER_ACTION_SAVE, "")) return;
-	store_itineraries_in_bfile(departures, num_nodes, num_deps, num_itins, ic_calc_data, ic_system, filepath, get_current_bin_file_type());
+	store_itineraries_in_bfile(departures, num_nodes, num_deps, num_itins, ic_calc_data, ic_system, filepath, get_current_bin_file_version());
 }
 
 gboolean end_ic_calc_thread() {
@@ -142,16 +142,20 @@ gboolean end_ic_calc_thread() {
 
 void ic_calc_thread() {
 	char *string;
+	DateSystem date_system = get_settings_datetime_system();
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ic_mindepdate));
-	ic_calc_data.jd_min_dep = convert_date_JD(date_from_string(string, get_settings_datetime_type()));
+	double jd_min_dep = convert_date_JD(date_from_string(string, date_system));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ic_maxdepdate));
-	ic_calc_data.jd_max_dep = convert_date_JD(date_from_string(string, get_settings_datetime_type()));
+	double jd_max_dep = convert_date_JD(date_from_string(string, date_system));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ic_maxarrdate));
-	ic_calc_data.jd_max_arr = convert_date_JD(date_from_string(string, get_settings_datetime_type()));
+	double jd_max_arr = convert_date_JD(date_from_string(string, date_system));
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ic_maxdur));
-	ic_calc_data.max_duration = strtod(string, NULL);
-	if(get_settings_datetime_type() == DATE_KERBAL) ic_calc_data.max_duration /= 4;	// kerbal day is 4 times shorter (24h/6h)
+	double max_duration_days = strtod(string, NULL);
+	ic_calc_data.min_dep_t = epoch2seconds(jd_min_dep, ic_system->ut0, date_system);
+	ic_calc_data.max_dep_t = epoch2seconds(jd_max_dep, ic_system->ut0, date_system);
+	ic_calc_data.max_arr_t = epoch2seconds(jd_max_arr, ic_system->ut0, date_system);
+	ic_calc_data.max_dur = max_duration_days*secs_per_day(date_system);
 
 	string = (char*) gtk_entry_get_text(GTK_ENTRY(tf_ic_totdv));
 	ic_calc_data.dv_filter.max_totdv = strtod(string, NULL);
@@ -168,9 +172,9 @@ void ic_calc_thread() {
 	ic_calc_data.calc_acc.lambert = 1;
 	ic_calc_data.calc_acc.fb_finder = 1;
 
-	ic_calc_data.num_deps_per_date = 500;
-	ic_calc_data.step_dep_date = 1;
-	ic_calc_data.max_num_waiting_orbits = 0;
+	ic_calc_data.num_transfer_per_dep = 500;
+	ic_calc_data.dep_date_step = secs_per_day(date_system);
+	ic_calc_data.max_num_lambert_revolutions = 0;
 
 	// Make sure arrival body is a fly-by body
 	Body *arr_body = ic_system->bodies[gtk_combo_box_get_active(GTK_COMBO_BOX(cb_ic_arrbody))];
@@ -238,7 +242,7 @@ G_MODULE_EXPORT void on_get_ic_ref_values() {
 	dv_arr_circ = dv_circ(arr_body, altatmo2radius(arr_body,ic_arr_periapsis), hohmann.dv_arr);
 	dv_arr_cap = dv_capture(arr_body, altatmo2radius(arr_body,ic_arr_periapsis), hohmann.dv_arr);
 	
-	dur /= get_settings_datetime_type() != DATE_KERBAL ? (24*60*60) : (6*60*60);
+	dur /= get_settings_datetime_system().hours_per_day*60*60;
 
 	char msg[256];
 	sprintf(msg, "Hohmann Transfer from %s to %s \n(from %.3E km to %.3E km circular orbit):\n\n"

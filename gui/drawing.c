@@ -5,12 +5,10 @@
 #include "math.h"
 
 
-void draw_body(Camera *camera, CelestSystem *system, Body *body, double jd_date) {
+void draw_body(Camera *camera, CelestSystem *system, Body *body, double t_since_ut0) {
 	set_cairo_body_color(get_camera_screen_cairo(camera), body);
 	OSV osv_body = {.r = vec3(0,0,0)};
-	if(body != system->cb) osv_body = system->prop_method == ORB_ELEMENTS ?
-										osv_from_elements(body->orbit, jd_date) :
-									  	osv_from_ephem(body->ephem, body->num_ephems, jd_date, system->cb);
+	if(body != system->cb) osv_body = get_body_osv(body, t_since_ut0);
 	Vector2 p2d_body = p3d_to_p2d(camera, osv_body.r);
 	cairo_arc(get_camera_screen_cairo(camera), p2d_body.x, p2d_body.y, 5, 0, 2 * M_PI);
 	cairo_fill(get_camera_screen_cairo(camera));
@@ -41,16 +39,16 @@ void draw_celestial_system(Camera *camera, CelestSystem *system, double jd_date)
 	}
 }
 
-void draw_trajectory(Camera *camera, struct OSV osv0, double dt, struct Body *attractor) {
-	if(dt <= 1.0/86400) return;
+void draw_trajectory(Camera *camera, OSV osv0, double dt, Body *attractor) {
+	if(dt <= 1.0) return;
 	Orbit orbit = constr_orbit_from_osv(osv0.r, osv0.v, attractor);
 
-	if(calc_orbital_period(orbit) < dt*86400 && orbit.e < 1) {
+	if(calc_orbital_period(orbit) < dt && orbit.e < 1) {
 		draw_orbit(camera, orbit);
 	}
 
 	double ta0 = orbit.ta;
-	double ta1 = propagate_orbit_time(orbit, dt*86400).ta;
+	double ta1 = propagate_orbit_time(orbit, dt).ta;
 
 	if(ta1 < ta0) ta1 += 2*M_PI;
 
@@ -96,7 +94,7 @@ void set_trajectory_color(cairo_t *cr, int trajectory_is_in_the_past, int trajec
 	}
 }
 
-void draw_itinerary(Camera *camera, CelestSystem *system, struct ItinStep *tf, double current_time) {
+void draw_itinerary(Camera *camera, CelestSystem *system, struct ItinStep *tf, double curr_t) {
 	if(tf == NULL) return;
 
 	// draw trajectories
@@ -104,40 +102,36 @@ void draw_itinerary(Camera *camera, CelestSystem *system, struct ItinStep *tf, d
 	while(tf->next != NULL) {
 		OSV tf_osv0 = {tf->r, tf->next[0]->v_dep};
 		int trajectory_is_viable = 1;
-		double dt = tf->next[0]->date - tf->date;
+		double dt = tf->next[0]->t - tf->t;
 
 		if(tf->prev != NULL) {
 			trajectory_is_viable = is_flyby_viable(tf->v_arr, tf->next[0]->v_dep, tf->v_body, tf->body, 10);
 		}
 
-		if(current_time >= tf->date && current_time < tf->next[0]->date) {
+		if(curr_t >= tf->t && curr_t < tf->next[0]->t) {
 			set_trajectory_color(get_camera_screen_cairo(camera), 1, trajectory_is_viable);
-			dt = current_time - tf->date;
+			dt = curr_t - tf->t;
 			draw_trajectory(camera, tf_osv0, dt, system->cb);
 
-			OSV current_osv = dt != 0 ? propagate_osv_time(tf_osv0, system->cb, dt*86400) : tf_osv0;
+			OSV current_osv = dt != 0 ? propagate_osv_time(tf_osv0, system->cb, dt) : tf_osv0;
 
 			set_trajectory_color(get_camera_screen_cairo(camera), 0, trajectory_is_viable);
-			dt = tf->next[0]->date - current_time;
+			dt = tf->next[0]->t - curr_t;
 			draw_trajectory(camera, current_osv, dt, system->cb);
 
 			draw_itinerary_spacecraft(camera, current_osv.r);
 		} else {
-			set_trajectory_color(get_camera_screen_cairo(camera), current_time > tf->date, trajectory_is_viable);
+			set_trajectory_color(get_camera_screen_cairo(camera), curr_t > tf->t, trajectory_is_viable);
 			draw_trajectory(camera, tf_osv0, dt, system->cb);
 		}
 		tf = tf->next[0];
 	}
 
-	if(current_time <= get_first(tf)->date) {
-		OSV osv_body = system->prop_method == ORB_ELEMENTS ?
-				   osv_from_elements(get_first(tf)->body->orbit, current_time) :
-				   osv_from_ephem(get_first(tf)->body->ephem, get_first(tf)->body->num_ephems, current_time, system->cb);
+	if(curr_t <= get_first(tf)->t) {
+		OSV osv_body = get_body_osv(get_first(tf)->body, curr_t);
 		draw_itinerary_spacecraft(camera, osv_body.r);
-	} else if(current_time >= tf->date) {
-		OSV osv_body = system->prop_method == ORB_ELEMENTS ?
-							  osv_from_elements(tf->body->orbit, current_time) :
-							  osv_from_ephem(tf->body->ephem, tf->body->num_ephems, current_time, system->cb);
+	} else if(curr_t >= tf->t) {
+		OSV osv_body = get_body_osv(tf->body, curr_t);
 		draw_itinerary_spacecraft(camera, osv_body.r);
 	}
 
@@ -148,13 +142,13 @@ void draw_itinerary(Camera *camera, CelestSystem *system, struct ItinStep *tf, d
 	}
 }
 
-void draw_orbit_2d(cairo_t *cr, Vector2 center, double scale, Vector3 r, Vector3 v, struct Body *attractor) {
+void draw_orbit_2d(cairo_t *cr, Vector2 center, double scale, Vector3 r, Vector3 v, Body *attractor) {
 	int steps = 100;
-	struct OSV last_osv = {r,v};
+	OSV last_osv = {r,v};
 	
 	for(int i = 1; i <= steps; i++) {
 		double ta = 2*M_PI/steps * i;
-		struct OSV osv = propagate_osv_ta((OSV){r,v},attractor,ta);
+		OSV osv = propagate_osv_ta((OSV){r,v},attractor,ta);
 		// y negative, because in GUI y gets bigger downwards
 		Vector2 p1 = {last_osv.r.x, -last_osv.r.y};
 		Vector2 p2 = {osv.r.x, -osv.r.y};
@@ -193,7 +187,7 @@ void draw_transfer_point_2d(cairo_t *cr, Vector2 center, double scale, Vector3 r
 
 
 // Rework trajectory drawing -> OSV + dt   ----------------------------------------------
-void draw_trajectory_2d(cairo_t *cr, Vector2 center, double scale, struct ItinStep *tf, struct Body *attractor) {
+void draw_trajectory_2d(cairo_t *cr, Vector2 center, double scale, struct ItinStep *tf, Body *attractor) {
 	// if double swing-by is not worth drawing
 	if(tf->body == NULL && tf->v_body.x == 0) return;
 
@@ -201,7 +195,7 @@ void draw_trajectory_2d(cairo_t *cr, Vector2 center, double scale, struct ItinSt
 	struct ItinStep *prev = tf->prev;
 	// skip not working double swing-by
 	if(tf->prev->body == NULL && tf->prev->v_body.x == 0) prev = tf->prev->prev;
-	double dt = (tf->date-prev->date)*24*60*60;
+	double dt = tf->t-prev->t;
 
 	if(prev->prev != NULL && prev->body != NULL) {
 		if(!is_flyby_viable(tf->prev->v_arr, tf->v_dep, tf->prev->v_body, tf->body, 10)) cairo_set_source_rgb(cr, 1, 0, 0);
@@ -210,11 +204,11 @@ void draw_trajectory_2d(cairo_t *cr, Vector2 center, double scale, struct ItinSt
 	int steps = 1000;
 	Vector3 r = prev->r;
 	Vector3 v = tf->v_dep;
-	struct OSV last_osv = {r,v};
+	OSV last_osv = {r,v};
 
 	for(int i = 1; i <= steps; i++) {
 		double time = dt/steps * i;
-		struct OSV osv = propagate_osv_time((OSV){r,v},attractor,time);
+		OSV osv = propagate_osv_time((OSV){r,v},attractor,time);
 		// y negative, because in GUI y gets bigger downwards
 		Vector2 p1 = {last_osv.r.x, -last_osv.r.y};
 		Vector2 p2 = {osv.r.x, -osv.r.y};
@@ -235,14 +229,14 @@ void draw_stroke(cairo_t *cr, Vector2 p1, Vector2 p2) {
 	cairo_stroke(cr);
 }
 
-double calc_scale(int area_width, int area_height, struct Body *farthest_body) {
+double calc_scale(int area_width, int area_height, Body *farthest_body) {
 	if(farthest_body == NULL) return 1e-9;
 	double apoapsis = calc_orbit_apoapsis(farthest_body->orbit);
 	int wh = area_width < area_height ? area_width : area_height;
 	return 1/apoapsis*wh/2.2;	// divided by 2.2 because apoapsis is only one side and buffer
 }
 
-void set_cairo_body_color(cairo_t *cr, struct Body *body) {
+void set_cairo_body_color(cairo_t *cr, Body *body) {
 	if(body != NULL) {
 		cairo_set_source_rgb(cr, body->color[0], body->color[1], body->color[2]);
 	} else cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
@@ -273,7 +267,7 @@ void draw_right_aligned_text(cairo_t *cr, double x, double y, double rotate_angl
 }
 
 void get_axis_ticks(enum CoordAxisLabelType axis_label_type, int num_labels, double min_value, double max_value, double *p_value_tick, Datetime *p_date_tick, double *p_min_label) {
-	if(axis_label_type == COORD_LABEL_NUMBER || axis_label_type == COORD_LABEL_DURATION) {
+	if(axis_label_type == COORD_LABEL_NUMBER) {
 		double tick_units[] = {1,2,5};
 		double tick = tick_units[0];
 		double tick_scale = 1e-9;
@@ -289,8 +283,10 @@ void get_axis_ticks(enum CoordAxisLabelType axis_label_type, int num_labels, dou
 	} else if(axis_label_type == COORD_LABEL_DATE) {
 		Datetime tick = {0, 0, 1};
 		double min_label = 0;
+		DateSystem date_system = get_settings_datetime_system();
+		enum DateType date_type = date_system.date_type;
 		for(int i = 0; i < 3; i++) {
-			if(get_settings_datetime_type() != DATE_ISO && i == 1) continue; // kerbal date doesn't have months
+			if(date_type != DATE_ISO && i == 1) continue; // only ISO has months
 			tick = i == 0 ? (Datetime){0, 0, 1} : i == 1 ? (Datetime) {0, 1, 0} : (Datetime) {1, 0, 0};
 			int tick_scale = 0;
 			bool found_valid_tick = false;
@@ -306,12 +302,12 @@ void get_axis_ticks(enum CoordAxisLabelType axis_label_type, int num_labels, dou
 					default: tick_scale *= 2;
 				}
 				tick = (Datetime) {(tick.y != 0)*tick_scale, (tick.m != 0)*tick_scale, (tick.d != 0)*tick_scale};
-				Datetime min_date = convert_JD_date(min_value, get_settings_datetime_type());
+				Datetime min_date = convert_JD_date(min_value, date_system);
 				Datetime min_x_date_label = (Datetime) {
 						min_date.y,
 						tick.y == 0 && tick.m <6 ? min_date.m : 1,
 										(tick.y == 0 && tick.m == 0) ? min_date.d : 1,
-								.date_type = get_settings_datetime_type()
+								.date_system = date_system
 				};
 				min_label = convert_date_JD(min_x_date_label);
 				min_label = jd_change_date(
@@ -319,17 +315,17 @@ void get_axis_ticks(enum CoordAxisLabelType axis_label_type, int num_labels, dou
 						tick.y,
 						tick.m,
 						tick.d,
-						get_settings_datetime_type()
+						date_system
 				);
 				double max_label = jd_change_date(
 						min_label,
 						tick.y*num_labels,
 						tick.m*num_labels,
 						tick.d*num_labels,
-						get_settings_datetime_type()
+						date_system
 				);
 				if(max_label > max_value) { found_valid_tick = true; break;}
-			} while((tick.d < 10 || get_settings_datetime_type() != DATE_ISO) && tick.d < 100 && tick.m < 6);
+			} while((tick.d < 10 || date_type != DATE_ISO) && tick.d < 100 && tick.m < 6);
 			if(found_valid_tick) break;
 		}
 		*p_date_tick = tick;
@@ -345,6 +341,7 @@ void draw_coordinate_system(cairo_t *cr, double width, double height, enum Coord
 	cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
 	cairo_set_font_size(cr, 12.0);
 	int half_font_size = 5;
+	DateSystem date_system = get_settings_datetime_system();
 
 	// axes
 	draw_stroke(cr, vec2(origin.x, 0), vec2(origin.x, origin.y));
@@ -378,16 +375,14 @@ void draw_coordinate_system(cairo_t *cr, double width, double height, enum Coord
 	for(int i = 0; i < num_x_labels; i++) {
 		double label = x_axis_label_type != COORD_LABEL_DATE ?
 				min_x_label + i * x_label_tick :
-				jd_change_date(min_x_label, i*x_date_label_tick.y, i*x_date_label_tick.m, i*x_date_label_tick.d, get_settings_datetime_type());
+				jd_change_date(min_x_label, i*x_date_label_tick.y, i*x_date_label_tick.m, i*x_date_label_tick.d, date_system);
 		if(label < min_x) continue;
 		double x = (label-min_x)*m_x + origin.x;
 		cairo_set_source_rgb(cr, 1, 1, 1);
 		if(x_axis_label_type == COORD_LABEL_NUMBER)
 			sprintf(string, "%g", label);
-		else if(x_axis_label_type == COORD_LABEL_DURATION)
-			sprintf(string, "%g", get_settings_datetime_type() == DATE_KERBAL ? label*4 : label);
 		else if(x_axis_label_type == COORD_LABEL_DATE)
-			date_to_string(convert_JD_date(label, get_settings_datetime_type()), string, 0);
+			date_to_string(convert_JD_date(label, date_system), string, 0);
 		draw_center_aligned_text(cr, x, x_label_y, string);
 		cairo_set_source_rgb(cr, 0, 0, 0);
 		draw_stroke(cr, vec2(x, origin.y), vec2(x, 0));
@@ -397,16 +392,14 @@ void draw_coordinate_system(cairo_t *cr, double width, double height, enum Coord
 	for(int i = 0; i < num_y_labels; i++) {
 		double label = y_axis_label_type != COORD_LABEL_DATE ?
 					   min_y_label + i * y_label_tick :
-					   jd_change_date(min_y_label, i*y_date_label_tick.y, i*y_date_label_tick.m, i*y_date_label_tick.d, get_settings_datetime_type());
+					   jd_change_date(min_y_label, i*y_date_label_tick.y, i*y_date_label_tick.m, i*y_date_label_tick.d, date_system);
 		if(label < min_y) continue;
 		double y = (label-min_y)*m_y + origin.y;
 		cairo_set_source_rgb(cr, 1, 1, 1);
 		if(y_axis_label_type == COORD_LABEL_NUMBER)
 			sprintf(string, "%g", label);
-		else if(y_axis_label_type == COORD_LABEL_DURATION)
-			sprintf(string, "%g", get_settings_datetime_type() == DATE_KERBAL ? label*4 : label);
 		else if(y_axis_label_type == COORD_LABEL_DATE)
-			date_to_string(convert_JD_date(label, get_settings_datetime_type()), string, 0);
+			date_to_string(convert_JD_date(label, date_system), string, 0);
 		draw_right_aligned_text(cr, y_label_x, y+half_font_size, M_PI/4, string);
 		cairo_set_source_rgb(cr, 0, 0, 0);
 		draw_stroke(cr, vec2(origin.x, y), vec2(width, y));
@@ -497,7 +490,7 @@ void draw_porkchop(cairo_t *cr, double width, double height, struct PorkchopAnal
 	m_dur = -origin.y/(max_dur - min_dur); // negative, because positive is down
 
 	if(dur0arrdate1) draw_coordinate_system(cr, width, height, COORD_LABEL_DATE, COORD_LABEL_DATE, min_depdate, max_depdate, min_arrdate, max_arrdate, origin, 8, 10);
-	else draw_coordinate_system(cr, width, height, COORD_LABEL_DATE, COORD_LABEL_DURATION, min_depdate, max_depdate, min_dur, max_dur, origin, 8, 10);
+	else draw_coordinate_system(cr, width, height, COORD_LABEL_DATE, COORD_LABEL_NUMBER, min_depdate, max_depdate, min_dur, max_dur, origin, 8, 10);
 
 	// find points to draw
 	int *draw_idx = calloc(sizeof(int), num_itins);

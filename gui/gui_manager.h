@@ -16,12 +16,12 @@ int get_path_from_file_chooser(char *filepath, char *extension, GtkFileChooserAc
 void update_system_dropdown(GtkComboBox *cb_sel_body);
 void update_central_body_dropdown(GtkComboBox *cb_sel_central_body, CelestSystem *system);
 void update_body_dropdown(GtkComboBox *cb_sel_body, CelestSystem *system);
-void change_text_field_date_type(GObject *text_field, enum DateType old_date_type, enum DateType new_date_type);
-void change_label_date_type(GObject *label, enum DateType old_date_type, enum DateType new_date_type);
-void change_button_date_type(GObject *button, enum DateType old_date_type, enum DateType new_date_type);
+void change_text_field_date_system(GObject *text_field, DateSystem old_date_system, DateSystem new_date_system);
+void change_label_date_system(GObject *label, DateSystem old_date_system, DateSystem new_date_system);
+void change_button_date_system(GObject *button, DateSystem old_date_system, DateSystem new_date_system);
 
 char * get_itins_directory();
-void change_gui_date_type(enum DateType old_date_type, enum DateType new_date_type);
+void change_gui_date_system(DateSystem old_date_type, DateSystem new_date_type);
 
 void update_launcher_dropdown(GtkComboBox *cb_sel_launcher);
 void update_profile_dropdown(GtkComboBox *cb_sel_launcher, GtkComboBox *cb_sel_profile);

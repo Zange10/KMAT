@@ -5,7 +5,7 @@
 #include "orbitlib.h"
 
 void init_porkchop_analyzer(GtkBuilder *builder);
-void pa_change_date_type(enum DateType old_date_type, enum DateType new_date_type);
+void pa_change_date_system(DateSystem old_date_system, DateSystem new_date_system);
 void end_porkchop_analyzer();
 
 

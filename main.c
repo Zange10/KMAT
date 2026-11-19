@@ -3,7 +3,7 @@
 #include "database/database.h"
 #include "gui/gui_manager.h"
 #include "gui/itin_rework/itin_rework_manager.h"
-#include "00_Testing/testing.h"
+// #include "00_Testing/testing.h"
 #include <math.h>
 
 #ifdef _WIN32
@@ -38,8 +38,8 @@ int main() {
 //	init_db();
 
 //	test();
-	// start_gui("../GUI/GUI.glade");
-	start_graphing_gui("../GUI/itin_rework_test.glade");
+	start_gui("../GUI/GUI.glade");
+	// start_graphing_gui("../GUI/itin_rework_test.glade");
 
 //    int selection;
 //    char title[] = "CHOOSE PROGRAM:";
@@ -72,5 +72,5 @@ int main() {
 }
 
 void test() {
-	run_tests();
+	// run_tests();
 };
