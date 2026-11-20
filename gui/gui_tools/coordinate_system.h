@@ -78,5 +78,6 @@ void attach_quad_to_coordinate_system(CoordinateSystem *coord_sys, Quad *root_qu
 size_t get_coordinate_system_total_number_of_points(CoordinateSystem *coord_sys);
 Vector2 to_coordinate_system_space(Vector2 val, CoordinateSystem *coord_sys);
 Vector2 from_coordinate_system_space(Vector2 pos, CoordinateSystem *coord_sys);
+void destroy_coordinate_system(CoordinateSystem *coord_sys);
 
 #endif //KMAT_COORDINATE_SYSTEM_H

@@ -127,6 +127,8 @@ add_executable(KMAT
         tools/file_io/file_io_readwrite.h
         tools/file_io/file_io_versions.c
         tools/file_io/file_io_versions.h
+        gui/gui_tools/porkchop_diagram.c
+        gui/gui_tools/porkchop_diagram.h
 )
 
 # Platform-specific setup

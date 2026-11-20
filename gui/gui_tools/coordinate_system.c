@@ -37,6 +37,7 @@ CoordinateSystem * new_coordinate_system(GtkWidget *drawing_area) {
 	g_signal_connect(drawing_area, "enter-notify-event", G_CALLBACK(enable_coordinate_system_show_hover_position), new_coordinate_system);
 	g_signal_connect(drawing_area, "leave-notify-event", G_CALLBACK(disable_coordinate_system_show_hover_position), new_coordinate_system);
 	g_signal_connect(drawing_area, "scroll-event", G_CALLBACK(on_coordinate_system_zoom), new_coordinate_system);
+	g_signal_connect(drawing_area, "scroll-event", G_CALLBACK(update_coordinate_system_hover_position), new_coordinate_system);
 
 	return new_coordinate_system;
 }
@@ -530,4 +531,10 @@ Vector2 from_coordinate_system_space(Vector2 pos, CoordinateSystem *coord_sys) {
 	val.y = -(pos.y-coord_sys->origin.y)/coord_sys->origin.y *
 				(coord_sys->max.y - coord_sys->min.y) + coord_sys->min.y;
 	return val;
+}
+
+void destroy_coordinate_system(CoordinateSystem *coord_sys) {
+	clear_coordinate_system(coord_sys);
+	destroy_screen(coord_sys->screen);
+	free(coord_sys);
 }

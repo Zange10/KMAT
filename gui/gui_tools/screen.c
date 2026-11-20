@@ -19,7 +19,7 @@ ScreenLayer new_screen_layer(int width, int height, gboolean transparent) {
 }
 
 
-Screen * new_screen(GtkWidget *drawing_area, void (*resize_func)(), void (*button_press_func)(), void (*button_release_func)(), void (*mouse_motion_func)(), void (*scroll_func)()) {
+Screen * new_screen(GtkWidget *drawing_area, void (*resize_func)(), gboolean (*button_press_func)(), void (*button_release_func)(), void (*mouse_motion_func)(), void (*scroll_func)()) {
 	Screen *new_screen = malloc(sizeof(Screen));
 	new_screen->width = gtk_widget_get_allocated_width(drawing_area);
 	new_screen->height = gtk_widget_get_allocated_height(drawing_area);
@@ -114,12 +114,15 @@ G_MODULE_EXPORT void on_draw_screen(GtkWidget *drawing_area, cairo_t *cr_drawing
 	cairo_paint(cr_drawing_area);
 }
 
-void on_screen_button_press(GtkWidget *widget, GdkEventButton *event, Screen *screen) {
+gboolean on_screen_button_press(GtkWidget *widget, GdkEventButton *event, Screen *screen) {
+	if(event->button != 1)  return FALSE;
 	screen->dragging = TRUE;
 	screen->last_mouse_pos = (struct Vector2) {event->x, event->y};
 	screen->mouse_pos_on_press = (struct Vector2) {event->x, event->y};
+	return FALSE;
 }
 
 void on_screen_button_release(GtkWidget *widget, GdkEventButton *event, Screen *screen) {
+	if(event->button != 1) return;
 	screen->dragging = FALSE;
 }

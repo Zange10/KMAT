@@ -30,11 +30,24 @@ void draw_orbit(Camera *camera, Orbit orbit) {
 	}
 }
 
-void draw_celestial_system(Camera *camera, CelestSystem *system, double jd_date) {
-	draw_body(camera, system, system->cb, jd_date);
+void draw_body_w_orbit(Camera *camera, CelestSystem *system, Body *body, double t_since_ut0) {
+	set_cairo_body_color(get_camera_screen_cairo(camera), body);
+	if(body != system->cb) {
+		Orbit orbit = body->orbit;
+		if(system->prop_method == EPHEMS) {
+			OSV body_osv = osv_from_ephem(body->ephem, body->num_ephems, seconds2epoch(t_since_ut0, system->ut0, get_settings_datetime_system()), system->cb);
+			orbit = constr_orbit_from_osv(body_osv.r, body_osv.v, system->cb);
+		}
+		draw_orbit(camera, orbit);
+	}
+	draw_body(camera, system, body, t_since_ut0);
+}
+
+void draw_celestial_system(Camera *camera, CelestSystem *system, double t_since_ut0) {
+	draw_body(camera, system, system->cb, t_since_ut0);
 
 	for(int i = 0; i < system->num_bodies; i++) {
-		draw_body(camera, system, system->bodies[i], jd_date);
+		draw_body(camera, system, system->bodies[i], t_since_ut0);
 		draw_orbit(camera, system->bodies[i]->orbit);
 	}
 }
@@ -424,7 +437,7 @@ int get_porkchop_dur_yaxis_x() {return porkchop_dur_yaxis_x;}
 int get_porkchop_arrdate_yaxis_x() {return porkchop_arrdate_yaxis_x;}
 int get_porkchop_xaxis_y() {return porkchop_xaxis_y;}
 
-void draw_porkchop(cairo_t *cr, double width, double height, struct PorkchopAnalyzerPoint *porkchop, int num_itins, enum LastTransferType last_transfer_type, int dur0arrdate1) {
+void draw_porkchop(cairo_t *cr, double width, double height, struct PorkchopAnalyzerPoint_depr *porkchop, int num_itins, enum LastTransferType last_transfer_type, int dur0arrdate1) {
 	double dv, depdate, dur, arrdate;
 
 	Vector2 origin = {60, height-30};

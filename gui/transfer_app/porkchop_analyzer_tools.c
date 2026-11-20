@@ -10,19 +10,18 @@ void swap_arr(double *a, double *b) {
 	*b = temp;
 }
 
-void swap_porkchop(struct PorkchopAnalyzerPoint *porkchop, int a_ind, int b_ind) {
-	struct PorkchopAnalyzerPoint temp;
-	temp = porkchop[a_ind];
+void swap_porkchop(PorkchopAnalyzerPoint **porkchop, int a_ind, int b_ind) {
+	PorkchopAnalyzerPoint *temp = porkchop[a_ind];
 	porkchop[a_ind] = porkchop[b_ind];
 	porkchop[b_ind] = temp;
 }
 
-void swap(double arr[], int a_ind, int b_ind, struct PorkchopAnalyzerPoint *porkchop) {
+void swap(double arr[], int a_ind, int b_ind, PorkchopAnalyzerPoint **porkchop) {
 	swap_arr(&arr[a_ind], &arr[b_ind]);
 	swap_porkchop(porkchop, a_ind, b_ind);
 }
 
-int partition(double arr[], int low, int high, struct PorkchopAnalyzerPoint *porkchop) {
+int partition(double arr[], int low, int high, PorkchopAnalyzerPoint **porkchop) {
 	int pivot_index = (low + high) / 2;	// choosing pivot in middle reduces time for already sorted list dramatically
 	double pivot = arr[pivot_index];
 	int i = (low - 1);
@@ -40,7 +39,7 @@ int partition(double arr[], int low, int high, struct PorkchopAnalyzerPoint *por
 	return (i + 1);
 }
 
-void quicksort_porkchop(double *arr, int low, int high, struct PorkchopAnalyzerPoint *pps) {
+void quicksort_porkchop(double *arr, int low, int high, PorkchopAnalyzerPoint **pps) {
 	if (low < high) {
 		int pi = partition(arr, low, high, pps);
 
@@ -49,16 +48,23 @@ void quicksort_porkchop(double *arr, int low, int high, struct PorkchopAnalyzerP
 	}
 }
 
-void sort_porkchop(struct PorkchopAnalyzerPoint *pp, int num_itins, enum LastTransferType last_transfer_type) {
-	double *dvs = (double*) malloc(num_itins*sizeof(double));
+void sort_porkchop(PorkchopAnalyzerPoint **pp, int num_itins, enum PorkchopAnalyzerSortingParameter sort_param) {
+	double *vals = malloc(num_itins*sizeof(double));
 	for(int i = 0; i < num_itins; i++)  {
-		dvs[i] = pp[i].data.dv_dep + pp[i].data.dv_dsm;
-		if(last_transfer_type == TF_CAPTURE) dvs[i] += pp[i].data.dv_arr_cap;
-		if(last_transfer_type == TF_CIRC) dvs[i] += pp[i].data.dv_arr_circ;
+		vals[i] = 0;
+		switch(sort_param) {
+			case PA_SORTING_PARAM_CAPDV:	// does not make a difference sorting-wise to circ
+			case PA_SORTING_PARAM_CIRCDV:
+				vals[i] = pp[i]->data.dv_dep + pp[i]->data.dv_dsm + pp[i]->data.dv_arr_circ;
+			case PA_SORTING_PARAM_FLYBYDV:
+				vals[i] += pp[i]->data.dv_dep + pp[i]->data.dv_dsm; break;
+			default:
+				vals[i] = 0;
+		}
 	}
 
-	quicksort_porkchop(dvs, 0, num_itins - 1, pp);
-	free(dvs);
+	quicksort_porkchop(vals, 0, num_itins - 1, pp);
+	free(vals);
 }
 
 void get_min_max_dep_arr_dur_range_from_mouse_rect(double *p_x0, double *p_x1, double *p_y0, double *p_y1, double min_x_val, double max_x_val, double min_y_val, double max_y_val, double screen_width, double screen_height, int dur0arrdate1) {
