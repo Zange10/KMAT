@@ -61,7 +61,7 @@ void read_i32(FILE *file, int *value) {
 }
 
 void read_dbl(FILE *file, double *value) {
-	fread(&value, sizeof(double), 1, file);
+	fread(value, sizeof(double), 1, file);
 }
 
 void read_vec3(FILE *file, Vector3 *vec) {

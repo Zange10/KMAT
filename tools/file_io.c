@@ -103,7 +103,7 @@ void store_single_itinerary_in_bfile(struct ItinStep *itin, CelestSystem *system
 	if(bin_versions.file_version < 0) return;
 
 	// Check if the string ends with ".itins"
-	if (strlen(filepath) >= 6 && strcmp(filepath + strlen(filepath) - 6, ".itin") != 0) {
+	if (strlen(filepath) >= 5 && strcmp(filepath + strlen(filepath) - 5, ".itin") != 0) {
 		// If not, append ".itins" to the string
 		strcat(filepath, ".itin");
 	}
@@ -112,7 +112,7 @@ void store_single_itinerary_in_bfile(struct ItinStep *itin, CelestSystem *system
 	ItinFileHeaderData header_data = {
 		.file_type = BIN_FILE_TYPE_ITIN,
 		.file_version = bin_versions.file_version,
-		.initial_file_version = 0,
+		.initial_file_version = bin_versions.file_version,
 		.num_deps = 1,
 		.num_itins = 1,
 		.num_nodes = get_total_number_of_stored_steps(itin),
@@ -196,11 +196,9 @@ ItinsLoadFileResults load_itineraries_from_bfile(char *filepath, bool is_single_
 	// ITINERARY SEQUENCE & CALC DATA
 	if(header_data.file_type == BIN_FILE_TYPE_ITIN) {
 		int *bodies_id = load_single_itin_seq_from_bfile(file, header_data.num_nodes, bin_versions.file_version);
-		int buf;
-		read_i32(file, &buf);
 		bodies = malloc(header_data.num_nodes*sizeof(Body *));
 		for(int i = 0; i < header_data.num_nodes; i++) {
-			if(bodies_id[i] > 0) bodies[i] = system->bodies[bodies_id[i]];
+			if(bodies_id[i] >= 0) bodies[i] = system->bodies[bodies_id[i]];
 			else bodies[i] = NULL;
 		}
 		free(bodies_id);

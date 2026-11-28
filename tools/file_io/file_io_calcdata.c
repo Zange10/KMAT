@@ -174,6 +174,7 @@ bool store_single_itin_seq_in_bfile(FILE *file, CelestSystem *system, struct Iti
 		if(step->next && step->next[0]) step = step->next[0];
 		else step = NULL;
 	}
+	write_i32(file, -1);
 }
 
 int * load_single_itin_seq_from_bfile(FILE *file, int num_nodes, int file_version) {
@@ -185,6 +186,13 @@ int * load_single_itin_seq_from_bfile(FILE *file, int num_nodes, int file_versio
 		for(int i = 0; i < num_nodes; i++) {
 			read_i32(file, &bodies_id[i]);
 		}
+	}
+
+	int end_of_system_designator;
+	read_i32(file, &end_of_system_designator);
+	if(end_of_system_designator != -1) {
+		free(bodies_id);
+		return NULL;
 	}
 
 	return bodies_id;

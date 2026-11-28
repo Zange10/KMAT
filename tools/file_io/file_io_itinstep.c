@@ -42,7 +42,7 @@ struct ItinStep * load_steps_from_bfile(FILE *file, CelestSystem *system, int st
 		read_vec3(file, &step->v_body);
 		read_dbl(file, &step->t);
 		read_i32(file, &body_id);
-		read_u8(file, &params);
+		read_u16(file, &params);
 		read_i32(file, &step->num_next_nodes);
 
 		if(body_id >= 0) step->body = system->bodies[body_id];
