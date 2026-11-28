@@ -36,6 +36,7 @@ bool *pa_body_show_status;
 double pa_curr_t = 0;
 CelestSystem *pa_system;
 struct ItinStep *pa_curr_transfer;
+PorkchopAnalyzerPoint *pa_curr_point;
 
 
 double pa_min_vals[6], pa_max_vals[6];
@@ -61,18 +62,11 @@ GObject *vp_pa_groups;
 GtkWidget *grid_pa_groups;
 GObject *da_pa_porkchop, *da_pa_preview;
 
-
-// int pa_num_deps, pa_num_itins;
-// double current_date_pa;
-// struct PorkchopGroup_depr *pa_groups_depr;
-// struct PorkchopAnalyzerPoint_depr *pa_porkchop_points;
-
-void update_pa();
+void update_pa(bool reset_pc_bdrs);
 void pa_update_preview();
 void on_pa_screen_scroll(GtkWidget *widget, GdkEventScroll *event, gpointer *ptr);
 void on_pa_screen_resize(GtkWidget *widget, cairo_t *cr, gpointer *ptr);
 void on_pa_screen_mouse_move(GtkWidget *widget, GdkEventButton *event, gpointer *ptr);
-void on_pa_screen_button_release(GtkWidget *widget, GdkEventButton *event, gpointer *ptr);
 void pa_update_selected_porkchop_itin(PorkchopAnalyzerPoint *point);
 
 
@@ -80,6 +74,7 @@ void init_porkchop_analyzer(GtkBuilder *builder) {
 	// pa_analysis_params.num_deps = 0;
 	pa_departures = NULL;
 	pa_curr_transfer = NULL;
+	pa_curr_point = NULL;
 	da_pa_porkchop = gtk_builder_get_object(builder, "da_pa_porkchop");
 	da_pa_preview = gtk_builder_get_object(builder, "da_pa_preview");
 	tf_pa_min_feedback[PA_DEP] = gtk_builder_get_object(builder, "tf_pa_min_depdate");
@@ -102,10 +97,6 @@ void init_porkchop_analyzer(GtkBuilder *builder) {
 	st_pa_step_group_selector = gtk_builder_get_object(builder, "st_pa_step_group_selector");
 	vp_pa_groups = gtk_builder_get_object(builder, "vp_pa_groups");
 
-
-	// pa_porkchop_screen = new_screen(GTK_WIDGET(da_pa_porkchop), &on_pa_screen_resize, &on_screen_button_press, &on_pa_screen_button_release, &on_pa_screen_mouse_move, NULL);
-	// set_screen_background_color(pa_porkchop_screen, 0.15, 0.15, 0.15);
-
 	pa_porkchop_diagram = new_porkchop_diagram(GTK_WIDGET(da_pa_porkchop), &pa_update_selected_porkchop_itin, &pa_curr_transfer);
 	pa_itin_preview_camera = new_camera(GTK_WIDGET(da_pa_preview), &on_pa_screen_resize, &on_enable_camera_rotation, &on_disable_camera_rotation, &on_pa_screen_mouse_move, &on_pa_screen_scroll);
 
@@ -116,41 +107,45 @@ void pa_update_selected_porkchop_itin(PorkchopAnalyzerPoint *point) {
 	if(!point) return;
 	if(pa_curr_transfer) free_itinerary(get_first(pa_curr_transfer));
 
+	// TODO: current group == new group
+	bool eq_groups = false;
+	int step_shift = 0;
+	if(pa_curr_point && pa_curr_point->group == point->group) {
+		struct ItinStep *ptr = pa_curr_point->data.arrival;
+		while(ptr && ptr->t != pa_curr_transfer->t) {
+			step_shift++; ptr = ptr->prev;
+		}
+	}
+	pa_curr_point = point;
 	pa_curr_transfer = create_itin_copy_from_arrival(point->data.arrival);
-	pa_curr_t = get_last(pa_curr_transfer)->t;
+	for(int i = 0; i < step_shift; i++) pa_curr_transfer = pa_curr_transfer->prev;
+	pa_curr_t = pa_curr_transfer->t;
 	camera_zoom_to_fit_itinerary(pa_itin_preview_camera, pa_curr_transfer);
 	pa_update_preview();
 }
 
+void update_best_itin() {
+	if(!pa_points.curr) return;
+	PorkchopAnalyzerPoint *point = NULL;
+	for(int i = 0; i < pa_params.num_itins; i++) {
+		if(pa_points.curr[i]->inside_filter && pa_points.curr[i]->group->show) {
+			point = pa_points.curr[i];
+			break;
+		}
+	}
 
-// ITINERARY PREVIEW AND PORKCHOP CALLBACKS -----------------------------------------------
-void update_pa_porkchop_diagram() {
-	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system);
-	// clear_coordinate_system(pa_porkchop_cs);
-	// DataArray3 *data = data_array3_create();
-	// PorkchopAnalyzerPoint **points = pa_points.curr;
-	// for(int i = pa_params.num_itins-1; i >= 0; i--) {
-	// 	if(!points[i]->inside_filter || !points[i]->group->show) continue;
-	// 	double jd_dep = seconds2epoch(points[i]->data.dep_date, pa_system->ut0, get_settings_datetime_system());
-	// 	double dur = points[i]->data.dur / secs_per_day(get_settings_datetime_system());
-	// 	double jd_arr = jd_dep + dur;
-	//
-	// 	double val = points[i]->data.dv_dep + points[i]->data.dv_dsm;
-	// 	if(pa_last_transfer_type == TF_CAPTURE) val += points[i]->data.dv_arr_cap;
-	// 	else if(pa_last_transfer_type == TF_CIRC) val += points[i]->data.dv_arr_circ;
-	//
-	// 	if(pa_yaxis_type == PA_YAXIS_ARRDATE)
-	// 		data_array3_append_new(data, vec3(jd_dep, jd_arr, val));
-	// 	else
-	// 		data_array3_append_new(data, vec3(jd_dep, dur, val));
-	// }
-	//
-	// scatter_data3(pa_porkchop_cs, data, CS_AXIS_DATE, pa_yaxis_type == PA_YAXIS_DUR ? CS_AXIS_NUMBER : CS_AXIS_DATE, CS_AXIS_NUMBER, true);
-	//
-	// // if(pa_porkchop_points != NULL) draw_porkchop(pa_porkchop_screen->static_layer.cr, pa_porkchop_screen->width, pa_porkchop_screen->height, pa_porkchop_points, pa_num_itins, pa_last_transfer_type, pa_yaxis_type);
-	// // draw_screen(pa_porkchop_screen);
+	if(!point) {
+		if(pa_curr_transfer) free_itinerary(get_first(pa_curr_transfer));
+		pa_curr_transfer = NULL;
+		pa_curr_point = NULL;
+		return;
+	}
+
+	pa_update_selected_porkchop_itin(point);
 }
 
+
+// ITINERARY PREVIEW AND PORKCHOP CALLBACKS -----------------------------------------------
 void pa_update_body_show_status() {
 	if(pa_system == NULL) return;
 	struct ItinStep *step = get_last(pa_curr_transfer);
@@ -189,10 +184,6 @@ void on_pa_screen_scroll(GtkWidget *widget, GdkEventScroll *event, gpointer *ptr
 }
 
 void on_pa_screen_resize(GtkWidget *widget, cairo_t *cr, gpointer *ptr) {
-	// if((Screen*)ptr == pa_porkchop_screen) {
-	// 	resize_screen(pa_porkchop_screen);
-	// 	update_pa_porkchop_diagram();
-	// }
 	if((Camera*)ptr == pa_itin_preview_camera) {
 		resize_camera_screen(pa_itin_preview_camera);
 		update_pa_itinerary_preview();
@@ -200,76 +191,11 @@ void on_pa_screen_resize(GtkWidget *widget, cairo_t *cr, gpointer *ptr) {
 }
 
 void on_pa_screen_mouse_move(GtkWidget *widget, GdkEventButton *event, gpointer *ptr) {
-	// if((Screen*)ptr == pa_porkchop_screen) {
-	// 	if(pa_system == NULL) return;
-	// 	int min_x = pa_yaxis_type == PA_YAXIS_ARRDATE ? get_porkchop_arrdate_yaxis_x() : get_porkchop_dur_yaxis_x();
-	// 	int min_y = get_porkchop_xaxis_y();
-	// 	if(pa_porkchop_screen->dragging) {
-	// 		double x = pa_porkchop_screen->mouse_pos_on_press.x;
-	// 		double y = pa_porkchop_screen->mouse_pos_on_press.y;
-	// 		double width = event->x-pa_porkchop_screen->mouse_pos_on_press.x;
-	// 		double height = event->y-pa_porkchop_screen->mouse_pos_on_press.y;
-	// 		if(x < min_x || y > pa_porkchop_screen->height-min_y) return;
-	// 		if(x+width < min_x) width = min_x-x;
-	// 		if(y+height < 0) height = -y;
-	// 		if(x+width > pa_porkchop_screen->width) width = pa_porkchop_screen->width-x;
-	// 		if(y+height > pa_porkchop_screen->height-min_y) height = (pa_porkchop_screen->height-min_y)-y;
-	// 		clear_dynamic_screen_layer(pa_porkchop_screen);
-	// 		cairo_rectangle(pa_porkchop_screen->dynamic_layer.cr, x, y, width, height);
-	// 		cairo_set_source_rgba(pa_porkchop_screen->dynamic_layer.cr, 1, 0, 0, 1);
-	// 		cairo_stroke(pa_porkchop_screen->dynamic_layer.cr);
-	// 		draw_screen(pa_porkchop_screen);
-	// 	}
-	// }
 	if((Camera*)ptr == pa_itin_preview_camera && pa_itin_preview_camera->rotation_sensitive) {
 		on_camera_rotate(pa_itin_preview_camera, event);
 		resize_camera_screen(pa_itin_preview_camera);
 		update_pa_itinerary_preview();
 	}
-}
-
-void on_pa_screen_button_release(GtkWidget *widget, GdkEventButton *event, gpointer *ptr) {
-	// if((Screen*)ptr == pa_porkchop_screen) {
-	// 	pa_porkchop_screen->dragging = FALSE;
-	//
-	// 	clear_dynamic_screen_layer(pa_porkchop_screen);
-	//
-	// 	if(pa_system == NULL) return;
-	//
-	// 	double x0 = pa_porkchop_screen->mouse_pos_on_press.x;
-	// 	double y0 = pa_porkchop_screen->mouse_pos_on_press.y;
-	// 	double x1 = event->x;
-	// 	double y1 = event->y;
-	//
-	// 	if(x0 < 45 || y0 > pa_porkchop_screen->height-40) return;
-	// 	get_min_max_dep_arr_dur_range_from_mouse_rect(&x0, &x1, &y0, &y1, pa_min_vals[PA_DEP], pa_max_vals[PA_DEP],
-	// 												  pa_min_vals[pa_yaxis_type == PA_YAXIS_DUR ? PA_DUR : PA_ARR],
-	// 												  pa_max_vals[pa_yaxis_type == PA_YAXIS_DUR ? PA_DUR : PA_ARR],
-	// 												  pa_porkchop_screen->width, pa_porkchop_screen->height,
-	// 												  pa_yaxis_type);
-	//
-	// 	char string[20];
-	// 	date_to_string(convert_JD_date(x0, get_settings_datetime_type()), string, 0);
-	// 	gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DEP]), string);
-	// 	date_to_string(convert_JD_date(x1, get_settings_datetime_type()), string, 0);
-	// 	gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DEP]), string);
-	//
-	// 	if(pa_yaxis_type == PA_YAXIS_ARRDATE) {
-	// 		date_to_string(convert_JD_date(y0, get_settings_datetime_type()), string, 0);
-	// 		gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_ARR]), string);
-	// 		date_to_string(convert_JD_date(y1, get_settings_datetime_type()), string, 0);
-	// 		gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_ARR]), string);
-	// 	} else {
-	// 		sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? y0*4 : y0);
-	// 		gtk_entry_set_text(GTK_ENTRY(tf_pa_min_feedback[PA_DUR]), string);
-	// 		sprintf(string, "%.0f", get_settings_datetime_type() == DATE_KERBAL ? y1*4 : y1);
-	// 		gtk_entry_set_text(GTK_ENTRY(tf_pa_max_feedback[PA_DUR]), string);
-	// 	}
-	//
-	// 	on_apply_filter(NULL, NULL);
-	//
-	// 	draw_screen(pa_porkchop_screen);
-	// }
 }
 
 // -------------------------------------------------------------------------------------
@@ -283,7 +209,7 @@ void pa_change_date_system(DateSystem old_date_system, DateSystem new_date_syste
 	if(pa_curr_transfer != NULL) change_label_date_system(lb_pa_tfdate, old_date_system, new_date_system);
 	else if(new_date_system.date_type == DATE_ISO) gtk_label_set_text(GTK_LABEL(lb_pa_tfdate), "0000-00-00");
 	else gtk_label_set_text(GTK_LABEL(lb_pa_tfdate), "0000-000");
-	update_pa();
+	update_pa(true);
 }
 
 double calc_step_dv_pa(struct ItinStep *step) {
@@ -305,9 +231,9 @@ double calc_step_dv_pa(struct ItinStep *step) {
 }
 
 double calc_total_dv_pa() {
-	if(pa_curr_transfer == NULL) return 0;
+	if(pa_curr_point == NULL) return 0;
 	double dv = 0;
-	struct ItinStep *step = get_last(pa_curr_transfer);
+	struct ItinStep *step = pa_curr_point->data.arrival;
 	while(step != NULL) {
 		dv += calc_step_dv_pa(step);
 		step = step->prev;
@@ -338,9 +264,12 @@ void free_all_porkchop_analyzer_itins() {
 	pa_points.fb_dv = NULL;
 	if(pa_points.capcirc_dv) free(pa_points.capcirc_dv);
 	pa_points.capcirc_dv = NULL;
+	pa_curr_point = NULL;
 
 	if(pa_groups) {
-		for(int i = 0; i < pa_num_groups; i++) free(pa_groups[i].points);
+		for(int i = 0; i < pa_num_groups; i++) {
+			free(pa_groups[i].points);
+		}
 		free(pa_groups);
 		pa_groups = NULL;
 	}
@@ -395,7 +324,10 @@ void reset_min_max_feedback(int take_hidden_group_into_account) {
 
 	PorkchopAnalyzerPoint **points = pa_points.curr;
 	int first_show_idx = 0;
-	while(!take_hidden_group_into_account && (!points[first_show_idx]->group->show || !points[first_show_idx]->inside_filter)) first_show_idx++;
+	while(!take_hidden_group_into_account && (!points[first_show_idx]->group->show || !points[first_show_idx]->inside_filter)) {
+		first_show_idx++;
+		if(first_show_idx == pa_params.num_itins) return;
+	}
 	struct PorkchopPoint pp = points[first_show_idx]->data;
 
 	double min[6] = {
@@ -479,18 +411,36 @@ void reset_min_max_feedback(int take_hidden_group_into_account) {
 
 G_MODULE_EXPORT void on_pa_switch_y_axis_type(GtkWidget* widget, gpointer data) {
 	pa_porkchop_diagram->y_axis_type = pa_porkchop_diagram->y_axis_type != PC_YAXIS_DUR ? PC_YAXIS_DUR : PC_YAXIS_ARRDATE;
-	update_pa();
+	update_pa(false);
 }
 
 G_MODULE_EXPORT void on_change_itin_group_visibility(GtkWidget* widget, gpointer data) {
 	PorkchopGroup *group = data;  // Cast data back to group struct
 	bool visibility = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(widget));
 	group->show = visibility;
-	update_pa();
+	update_best_itin();
+	update_pa(false);
+}
+
+G_MODULE_EXPORT void on_show_only_itin_group(GtkWidget* widget, gpointer data) {
+	PorkchopGroup *group = data;  // Cast data back to group struct
+
+	const char *label = gtk_button_get_label(GTK_BUTTON(widget));
+	if(g_strcmp0(label, "All") == 0) {
+		for(int i = 0; i < pa_num_groups; i++) {
+			pa_groups[i].show = true;
+		}
+	} else {
+		for(int i = 0; i < pa_num_groups; i++) {
+			pa_groups[i].show = &pa_groups[i] == group;
+		}
+	}
+	update_best_itin();
+	update_pa(false);
 }
 
 void update_group_overview() {
-	int num_cols = 2;
+	int num_cols = 3;
 
 	// Remove grid if exists
 	if (grid_pa_groups != NULL && GTK_WIDGET(vp_pa_groups) == gtk_widget_get_parent(grid_pa_groups)) {
@@ -499,6 +449,12 @@ void update_group_overview() {
 
 	grid_pa_groups = gtk_grid_new();
 	GtkWidget *separator;
+
+
+	int num_show_groups = 0;
+	for(int i = 0; i < pa_num_groups; i++) {
+		if(pa_groups[i].has_itin_inside_filter && pa_groups[i].show) num_show_groups++;
+	}
 
 	for (int col = 0; col < num_cols; col++) {
 		// Create a horizontal separator line (optional)
@@ -510,8 +466,9 @@ void update_group_overview() {
 		char label_text[20];
 		int req_width;
 		switch(col) {
-			case 0: sprintf(label_text, "Show"); req_width = 50; break;
-			case 1: sprintf(label_text, "Itinerary"); req_width = -1; break;
+			case 0: sprintf(label_text, "Only"); req_width = 50; break;
+			case 1: sprintf(label_text, "Show"); req_width = 50; break;
+			case 2: sprintf(label_text, "Itinerary"); req_width = -1; break;
 			default:sprintf(label_text, ""); req_width = 50; break;
 		}
 
@@ -557,6 +514,20 @@ void update_group_overview() {
 			switch(j) {
 				case 0:
 					// Create a show group check button
+					if(num_show_groups == 1 && pa_groups[group_idx].show && pa_groups[group_idx].has_itin_inside_filter) {
+						widget = gtk_button_new_with_label("All");
+					} else {
+						widget = gtk_button_new_with_label("O");
+					}
+					gtk_widget_set_size_request(widget, 30, 5);
+					gtk_widget_set_valign(widget, GTK_ALIGN_START);
+					gtk_widget_set_halign(widget, GTK_ALIGN_CENTER);
+					g_signal_connect(widget, "clicked", G_CALLBACK(on_show_only_itin_group), &(pa_groups[group_idx]));
+					gtk_widget_set_tooltip_text(widget, tooltip_text);
+					set_css_class_for_widget(GTK_WIDGET(widget), "pag-group-show-only");
+					break;
+				case 1:
+					// Create a show group check button
 					widget = gtk_check_button_new();
 					gtk_widget_set_halign(widget, GTK_ALIGN_CENTER);
 					gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(widget), pa_groups[group_idx].show);
@@ -564,7 +535,7 @@ void update_group_overview() {
 					pa_groups[group_idx].cb_pa_show_group = widget;
 					gtk_widget_set_tooltip_text(widget, tooltip_text);
 					break;
-				case 1:
+				case 2:
 					// Create itinerary group label
 					widget = gtk_label_new(widget_text);
 					gtk_widget_set_tooltip_text(widget, tooltip_text);
@@ -629,7 +600,6 @@ void create_new_porkchop_group(PorkchopAnalyzerPoint *point, int *max_num_groups
 	pa_groups[pa_num_groups].show = true;
 	pa_groups[pa_num_groups].has_itin_inside_filter = true;
 	pa_groups[pa_num_groups].cb_pa_show_group = NULL;
-	point->group = &pa_groups[pa_num_groups];
 	struct ItinStep *ptr = point->data.arrival;
 	while(ptr->prev != NULL) {ptr = ptr->prev; pa_groups[pa_num_groups].num_steps++;}
 	pa_num_groups++;
@@ -639,18 +609,21 @@ void initialize_itinerary_groups() {
 	int max_num_groups = 8;
 	pa_groups = malloc(max_num_groups * sizeof(PorkchopGroup));
 	pa_num_groups = 0;
+	int *group_idx = calloc(pa_params.num_itins, sizeof(int));
+
 	for(int i = 0; i < pa_params.num_itins; i++) {
 		bool is_part_of_a_group = false;
 		for(int j = 0; j < pa_num_groups; j++) {
 			if(is_itin_part_of_group(pa_points.all[i]->data.arrival, pa_groups[j])) {
 				is_part_of_a_group = true;
 				pa_groups[j].count++;
-				pa_points.all[i]->group = &pa_groups[j];
+				group_idx[i] = j;
 				break;
 			}
 		}
 		if(!is_part_of_a_group) {
 			create_new_porkchop_group(pa_points.all[i], &max_num_groups);
+			group_idx[i] = pa_num_groups-1;
 		}
 	}
 
@@ -660,63 +633,25 @@ void initialize_itinerary_groups() {
 		pa_groups[i].count = 0;
 	}
 	for(int i = 0; i < pa_params.num_itins; i++) {
-		pa_points.all[i]->group->points[pa_points.all[i]->group->count++] = pa_points.all[i];
+		PorkchopGroup *group = &pa_groups[group_idx[i]];
+		group->points[group->count++] = pa_points.all[i];
 	}
-
-	qsort(pa_groups, pa_num_groups, sizeof(struct PorkchopGroup_depr), compare_by_count);
+	free(group_idx);
+	qsort(pa_groups, pa_num_groups, sizeof(PorkchopGroup), compare_by_count);
+	for(int i = 0; i < pa_num_groups; i++) {
+		for(int j = 0; j < pa_groups[i].count; j++) {
+			pa_groups[i].points[j]->group = &pa_groups[i];	// needs to come after groups are sorted
+		}
+	}
 	update_group_overview();
 }
 
-void update_best_itin() {
-	if(!pa_points.curr) return;
-	PorkchopAnalyzerPoint *point = NULL;
-	for(int i = 0; i < pa_params.num_itins; i++) {
-		if(pa_points.curr[i]->inside_filter && pa_points.curr[i]->group->show) {
-			point = pa_points.curr[i];
-			break;
-		}
-	}
-
-	if(pa_curr_transfer) free_itinerary(get_first(pa_curr_transfer));
-	if(!point) return;
-
-	pa_curr_transfer = create_itin_copy_from_arrival(point->data.arrival);
-	pa_curr_t = get_last(pa_curr_transfer)->t;
-	camera_zoom_to_fit_itinerary(pa_itin_preview_camera, pa_curr_transfer);
-}
-
-// void analyze_departure_itins() {
-// 	// int num_itins = 0, tot_num_itins = 0;
-// 	// for(int i = 0; i < pa_num_deps; i++) num_itins += get_number_of_itineraries(pa_departures[i]);
-// 	// for(int i = 0; i < pa_num_deps; i++) tot_num_itins += get_total_number_of_stored_steps(pa_departures[i]);
-// 	//
-// 	// printf("\n%d itineraries found!\nNumber of Nodes: %d\n", num_itins, tot_num_itins);
-// 	//
-// 	// int index = 0;
-// 	// struct ItinStep **arrivals = (struct ItinStep**) malloc(num_itins * sizeof(struct ItinStep*));
-// 	// for(int i = 0; i < pa_num_deps; i++) store_itineraries_in_array(pa_departures[i], arrivals, &index);
-// 	// pa_porkchop_points = malloc(num_itins * sizeof(struct PorkchopAnalyzerPoint_depr));
-// 	// for(int i = 0; i < num_itins; i++) {
-// 	// 	pa_porkchop_points[i].data = create_porkchop_point(arrivals[i], get_first(arrivals[0])->body->atmo_alt + pa_dep_periapsis, arrivals[0]->body->atmo_alt + pa_arr_periapsis);
-// 	// 	pa_porkchop_points[i].inside_filter = 1;
-// 	// 	pa_porkchop_points[i].group = NULL;
-// 	// }
-// 	// free(arrivals);
-// 	//
-// 	// pa_num_itins = num_itins;
-// 	// initialize_itinerary_groups();
-// 	// sort_porkchop(pa_porkchop_points, pa_num_itins, pa_last_transfer_type);
-// 	update_best_itin();
-// 	reset_min_max_feedback(1);
-// }
-
 G_MODULE_EXPORT void on_load_itineraries(GtkWidget* widget, gpointer data) {
-	free_all_porkchop_analyzer_itins();
-
 	char filepath[255];
 	if(!get_path_from_file_chooser(filepath, ".itins", GTK_FILE_CHOOSER_ACTION_OPEN, "")) return;
 	ItinsLoadFileResults results = load_itineraries_from_bfile(filepath, false);
 	if(results.itins.departures == NULL) return;
+	free_all_porkchop_analyzer_itins();
 
 	pa_departures = results.itins.departures;
 	pa_system = results.system;
@@ -749,6 +684,7 @@ G_MODULE_EXPORT void on_load_itineraries(GtkWidget* widget, gpointer data) {
 		pa_points.all[i] = malloc(sizeof(PorkchopAnalyzerPoint));
 		pa_points.all[i]->data = create_porkchop_point(arrivals[i], get_first(arrivals[i])->body->atmo_alt + pa_dep_periapsis, arrivals[i]->body->atmo_alt + pa_arr_periapsis);
 		pa_points.all[i]->inside_filter = true;
+		pa_points.all[i]->group = NULL;
 	}
 	free(arrivals);
 
@@ -766,7 +702,7 @@ G_MODULE_EXPORT void on_load_itineraries(GtkWidget* widget, gpointer data) {
 
 	update_best_itin();
 	pa_update_preview();
-	update_pa_porkchop_diagram();
+	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system, true);
 	reset_min_max_feedback(1);
 
 
@@ -824,12 +760,12 @@ G_MODULE_EXPORT void on_last_transfer_type_changed_pa(GtkWidget* widget, gpointe
 
 	update_best_itin();
 	pa_update_preview();
-	update_pa_porkchop_diagram();
+	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system, false);
 	reset_min_max_feedback(0);
 }
 
-void update_pa() {
-	update_pa_porkchop_diagram();
+void update_pa(bool reset_pc_bdrs) {
+	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system, reset_pc_bdrs);
 	pa_update_preview();
 	update_group_overview();
 	reset_min_max_feedback(0);
@@ -951,16 +887,16 @@ G_MODULE_EXPORT void on_apply_filter(GtkWidget* widget, gpointer data) {
 	apply_filter();
 	// reset_min_max_feedback(0);
 	// apply_filter();
-	update_best_itin();
-	update_pa();
+	if(!pa_curr_point->inside_filter) update_best_itin();
+	update_pa(true);
 }
 
 G_MODULE_EXPORT void on_pa_update(GtkWidget* widget, gpointer data) {
 	if(pa_params.num_itins == 0) return;
 	reset_min_max_feedback(0);
 	apply_filter();
-	update_best_itin();
-	update_pa();
+	// update_best_itin();
+	update_pa(false);
 }
 
 G_MODULE_EXPORT void on_reset_porkchop(GtkWidget* widget, gpointer data) {
@@ -968,7 +904,7 @@ G_MODULE_EXPORT void on_reset_porkchop(GtkWidget* widget, gpointer data) {
 	for(int i = 0; i < pa_params.num_itins; i++) pa_points.curr[i]->inside_filter = 1;
 	for(int i = 0; i < pa_num_groups; i++) {pa_groups[i].show = 1; pa_groups[i].has_itin_inside_filter = 1;}
 	update_best_itin();
-	update_pa();
+	update_pa(true);
 }
 
 G_MODULE_EXPORT void on_prev_transfer_pa(GtkWidget* widget, gpointer data) {

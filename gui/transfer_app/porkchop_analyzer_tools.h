@@ -11,21 +11,6 @@ enum PorkchopAnalyzerSortingParameter {
 	PA_SORTING_PARAM_CAPDV
 };
 
-struct PorkchopGroup_depr {
-	int num_steps;
-	int count;
-	int show_group;
-	int has_itin_inside_filter;
-	struct ItinStep *sample_arrival_node;
-	GtkWidget *cb_pa_show_group;
-};
-
-struct PorkchopAnalyzerPoint_depr {
-	struct PorkchopPoint data;
-	int inside_filter;
-	struct PorkchopGroup_depr *group;
-};
-
 typedef struct PorkchopGroup PorkchopGroup;
 
 typedef struct PorkchopAnalyzerPoint {

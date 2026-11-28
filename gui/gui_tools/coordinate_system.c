@@ -106,6 +106,7 @@ void update_coordinate_system_hover_position(GtkWidget *widget, GdkEventButton *
 
 
 void on_coordinate_system_zoom(GtkWidget *widget, GdkEventScroll *event, CoordinateSystem *coord_sys) {
+	if(coord_sys->num_point_groups == 0) return;
 	Vector2 mouse = {event->x, event->y};
 
 	double dx = coord_sys->max.x-coord_sys->min.x;

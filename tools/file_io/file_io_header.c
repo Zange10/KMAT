@@ -111,18 +111,21 @@ ItinFileHeaderData load_header_from_bfile(FILE *file, bool is_single_itin) {
 		header_data.num_deps = 1;
 		header_data.num_itins = 1;
 		end_of_header_designator = -1;	// validity checks come later
+		header_data.initial_file_version = header_data.file_version;
 		header_data.file_type = BIN_FILE_TYPE_ITIN;
 
 	} else if(header_version == 2) {
 		fread(&header_data.num_nodes, sizeof(int), 1, file);
 		fread(&header_data.num_deps, sizeof(int), 1, file);
 		fread(&end_of_header_designator, sizeof(int), 1, file);
+		header_data.initial_file_version = header_data.file_version;
 		header_data.file_type = BIN_FILE_TYPE_ITINS;
 
 	} else if(header_version == 3) {
 		fread(&header_data.num_nodes, sizeof(int), 1, file);
 		fread(&header_data.num_deps, sizeof(int), 1, file);
 		fread(&header_data.num_itins, sizeof(int), 1, file);
+		header_data.initial_file_version = header_data.file_version;
 		header_data.file_type = BIN_FILE_TYPE_ITINS;
 
 		// the old implementation used a struct that includes calc data at the end (with a double) creating padding

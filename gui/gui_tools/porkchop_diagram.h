@@ -13,10 +13,11 @@ typedef struct PorkchopDiagram {
 	void (*update_selected_itin)(PorkchopAnalyzerPoint *point);
 	enum PorkchopYAxisType {PC_YAXIS_DUR, PC_YAXIS_ARRDATE} y_axis_type;
 	enum LastTransferType arr_type;
+	double min_dep, max_dep, min_arr, max_arr, min_dur, max_dur;
 } PorkchopDiagram;
 
 PorkchopDiagram * new_porkchop_diagram(GtkWidget *drawing_area, void (*update_selected_itin)(PorkchopAnalyzerPoint *point), struct ItinStep **curr_itin);
-void scatter_points_in_porkchop_diagram(PorkchopDiagram *pcd, PorkchopAnalyzerPoint **points, int num_itins, CelestSystem *system);
+void scatter_points_in_porkchop_diagram(PorkchopDiagram *pcd, PorkchopAnalyzerPoint **points, int num_itins, CelestSystem *system, bool reset_bdrs);
 void destroy_porkchop_diagram(PorkchopDiagram *pcd);
 
 #endif //KMAT_PORKCHOP_DIAGRAM_H
