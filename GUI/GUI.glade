@@ -1070,12 +1070,12 @@
                                   </packing>
                                 </child>
                                 <child>
-                                  <object class="GtkButton" id="bt_pa_save_itin">
-                                    <property name="label" translatable="yes">Save best Itinerary</property>
+                                  <object class="GtkButton" id="bt_pa_curr_itin">
+                                    <property name="label" translatable="yes">Save current Itinerary</property>
                                     <property name="visible">True</property>
                                     <property name="can-focus">True</property>
                                     <property name="receives-default">True</property>
-                                    <signal name="clicked" handler="on_save_best_itinerary" swapped="no"/>
+                                    <signal name="clicked" handler="on_save_curr_itinerary" swapped="no"/>
                                   </object>
                                   <packing>
                                     <property name="expand">False</property>
@@ -1659,7 +1659,7 @@
                                   <object class="GtkLabel">
                                     <property name="visible">True</property>
                                     <property name="can-focus">False</property>
-                                    <property name="label" translatable="yes">Fly-by Periapsis:</property>
+                                    <property name="label" translatable="yes">Periapsis:</property>
                                   </object>
                                   <packing>
                                     <property name="left-attach">0</property>

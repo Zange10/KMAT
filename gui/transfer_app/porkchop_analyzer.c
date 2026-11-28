@@ -107,8 +107,6 @@ void pa_update_selected_porkchop_itin(PorkchopAnalyzerPoint *point) {
 	if(!point) return;
 	if(pa_curr_transfer) free_itinerary(get_first(pa_curr_transfer));
 
-	// TODO: current group == new group
-	bool eq_groups = false;
 	int step_shift = 0;
 	if(pa_curr_point && pa_curr_point->group == point->group) {
 		struct ItinStep *ptr = pa_curr_point->data.arrival;
@@ -231,9 +229,9 @@ double calc_step_dv_pa(struct ItinStep *step) {
 }
 
 double calc_total_dv_pa() {
-	if(pa_curr_point == NULL) return 0;
+	if(pa_curr_transfer == NULL) return 0;
 	double dv = 0;
-	struct ItinStep *step = pa_curr_point->data.arrival;
+	struct ItinStep *step = get_first(pa_curr_transfer);
 	while(step != NULL) {
 		dv += calc_step_dv_pa(step);
 		step = step->prev;
@@ -243,9 +241,11 @@ double calc_total_dv_pa() {
 
 double calc_periapsis_height_pa() {
 	if(pa_curr_transfer->body == NULL) return -1e20;
-	if(pa_curr_transfer->next == NULL || pa_curr_transfer->prev == NULL) return -1e20;
+	if(pa_curr_transfer->prev == NULL) return pa_dep_periapsis + pa_curr_transfer->body->atmo_alt;
+	if(pa_curr_transfer->next == NULL && pa_porkchop_diagram->arr_type != TF_FLYBY) return pa_arr_periapsis + pa_curr_transfer->body->atmo_alt;
+	if(pa_curr_transfer->next == NULL && pa_porkchop_diagram->arr_type == TF_FLYBY) return -1e20;
 	double rp = get_flyby_periapsis(pa_curr_transfer->v_arr, pa_curr_transfer->next[0]->v_dep, pa_curr_transfer->v_body, pa_curr_transfer->body);
-	return (rp-pa_curr_transfer->body->radius)*1e-3;
+	return rp-pa_curr_transfer->body->radius;
 }
 
 void free_all_porkchop_analyzer_itins() {
@@ -311,8 +311,8 @@ void pa_update_preview() {
 		sprintf(s_dv, "%6.0f m/s", calc_total_dv_pa());
 		gtk_label_set_label(GTK_LABEL(lb_pa_total_dv), s_dv);
 		double h = calc_periapsis_height_pa();
-		if(pa_curr_transfer->body != NULL && h > -pa_curr_transfer->body->radius*1e-3)
-			sprintf(s_dv, "%.0f km", h);
+		if(pa_curr_transfer->body != NULL && h > -pa_curr_transfer->body->radius)
+			sprintf(s_dv, "%.0f km", h*1e-3);
 		else sprintf(s_dv, "- km");
 		gtk_label_set_label(GTK_LABEL(lb_pa_periapsis), s_dv);
 	}
@@ -704,35 +704,10 @@ G_MODULE_EXPORT void on_load_itineraries(GtkWidget* widget, gpointer data) {
 	pa_update_preview();
 	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system, true);
 	reset_min_max_feedback(1);
-
-
-
-	//
-	// free_all_porkchop_analyzer_itins();
-	// struct ItinsLoadFileResults load_results = load_itineraries_from_bfile(filepath);
-	// char param_string[1000];
-	// print_header_data_to_string(load_results.header, param_string, get_settings_datetime_type());
-	// printf("%s\n", param_string);
-	// if(load_results.departures == NULL) return;
-	//
-	// if(pa_analysis_params.num_deps > 0 && pa_analysis_params.file_type > 2) {
-	// 	if(pa_analysis_params.calc_data.seq_info.to_target.type == ITIN_SEQ_INFO_TO_TARGET) free(pa_analysis_params.calc_data.seq_info.to_target.flyby_bodies);
-	// 	if(pa_analysis_params.calc_data.seq_info.spec_seq.type == ITIN_SEQ_INFO_SPEC_SEQ) free(pa_analysis_params.calc_data.seq_info.spec_seq.bodies);
-	// }
-	// pa_analysis_params = load_results.header;
-	// pa_num_deps = load_results.header.num_deps;
-	// pa_departures = load_results.departures;
-	// pa_system = load_results.header.system;
-	// update_camera_to_celestial_system(pa_itin_preview_camera, pa_system, deg2rad(90), 0);
-	// if(body_show_status_pa != NULL) free(body_show_status_pa);
-	// body_show_status_pa = (int*) calloc(pa_system->num_bodies, sizeof(int));
-	// analyze_departure_itins();
-	//
-	// update_pa_porkchop_diagram();
-	// pa_update_preview();
 }
 
-G_MODULE_EXPORT void on_save_best_itinerary(GtkWidget* widget, gpointer data) {
+G_MODULE_EXPORT void on_save_curr_itinerary(GtkWidget* widget, gpointer data) {
+	if(!pa_curr_transfer) return;
 	struct ItinStep *first = get_first(pa_curr_transfer);
 	if(first == NULL) return;
 
