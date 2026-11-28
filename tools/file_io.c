@@ -228,6 +228,11 @@ ItinsLoadFileResults load_itineraries_from_bfile(char *filepath, bool is_single_
 		}
 	}
 
+	if(header_data.num_itins < 0) {
+		header_data.num_itins = 0;
+		for(int i = 0; i < header_data.num_deps; i++) header_data.num_itins += get_number_of_itineraries(departures[i]);
+	}
+
 	// STORE RESULTS
 	ItinsLoadFileResults results;
 	if(header_data.file_type == BIN_FILE_TYPE_ITIN) {

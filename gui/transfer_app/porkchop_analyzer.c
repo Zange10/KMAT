@@ -35,16 +35,13 @@ PorkchopGroup *pa_groups;
 bool *pa_body_show_status;
 double pa_curr_t = 0;
 CelestSystem *pa_system;
-enum LastTransferType pa_last_transfer_type;
 struct ItinStep *pa_curr_transfer;
 
 
 double pa_min_vals[6], pa_max_vals[6];
 
 enum PaMinMaxType {PA_DEP, PA_ARR, PA_DUR, PA_TOTDV, PA_DEPDV, PA_SATDV};
-enum PaYAxisType {PA_YAXIS_DUR, PA_YAXIS_ARRDATE};
 
-enum PaYAxisType pa_yaxis_type = PA_YAXIS_DUR;
 double pa_dep_periapsis = 50e3;
 double pa_arr_periapsis = 50e3;
 
@@ -83,7 +80,6 @@ void init_porkchop_analyzer(GtkBuilder *builder) {
 	// pa_analysis_params.num_deps = 0;
 	pa_departures = NULL;
 	pa_curr_transfer = NULL;
-	pa_last_transfer_type = TF_FLYBY;
 	da_pa_porkchop = gtk_builder_get_object(builder, "da_pa_porkchop");
 	da_pa_preview = gtk_builder_get_object(builder, "da_pa_preview");
 	tf_pa_min_feedback[PA_DEP] = gtk_builder_get_object(builder, "tf_pa_min_depdate");
@@ -129,7 +125,7 @@ void pa_update_selected_porkchop_itin(PorkchopAnalyzerPoint *point) {
 
 // ITINERARY PREVIEW AND PORKCHOP CALLBACKS -----------------------------------------------
 void update_pa_porkchop_diagram() {
-	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system, pa_last_transfer_type, pa_yaxis_type);
+	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system);
 	// clear_coordinate_system(pa_porkchop_cs);
 	// DataArray3 *data = data_array3_create();
 	// PorkchopAnalyzerPoint **points = pa_points.curr;
@@ -300,10 +296,10 @@ double calc_step_dv_pa(struct ItinStep *step) {
 		double vinf = mag_vec3(subtract_vec3(step->next[0]->v_dep, step->v_body));
 		return dv_circ(step->body, altatmo2radius(step->body, pa_dep_periapsis), vinf);
 	} else if(step->next == NULL) {
-		if(pa_last_transfer_type == TF_FLYBY) return 0;
+		if(pa_porkchop_diagram->arr_type == TF_FLYBY) return 0;
 		double vinf = mag_vec3(subtract_vec3(step->v_arr, step->v_body));
-		if(pa_last_transfer_type == TF_CAPTURE) return dv_capture(step->body, altatmo2radius(step->body, pa_arr_periapsis), vinf);
-		else if(pa_last_transfer_type == TF_CIRC) return dv_circ(step->body, altatmo2radius(step->body, pa_arr_periapsis), vinf);
+		if(pa_porkchop_diagram->arr_type == TF_CAPTURE) return dv_capture(step->body, altatmo2radius(step->body, pa_arr_periapsis), vinf);
+		else if(pa_porkchop_diagram->arr_type == TF_CIRC) return dv_circ(step->body, altatmo2radius(step->body, pa_arr_periapsis), vinf);
 	}
 	return 0;
 }
@@ -395,7 +391,7 @@ void pa_update_preview() {
 
 void reset_min_max_feedback(int take_hidden_group_into_account) {
 	if(pa_params.num_itins == 0) return;
-	int cap = pa_last_transfer_type == TF_CAPTURE, circ = pa_last_transfer_type == TF_CIRC;
+	int cap = pa_porkchop_diagram->arr_type == TF_CAPTURE, circ = pa_porkchop_diagram->arr_type == TF_CIRC;
 
 	PorkchopAnalyzerPoint **points = pa_points.curr;
 	int first_show_idx = 0;
@@ -482,7 +478,7 @@ void reset_min_max_feedback(int take_hidden_group_into_account) {
 }
 
 G_MODULE_EXPORT void on_pa_switch_y_axis_type(GtkWidget* widget, gpointer data) {
-	pa_yaxis_type = pa_yaxis_type != PA_YAXIS_DUR ? PA_YAXIS_DUR : PA_YAXIS_ARRDATE;
+	pa_porkchop_diagram->y_axis_type = pa_porkchop_diagram->y_axis_type != PC_YAXIS_DUR ? PC_YAXIS_DUR : PC_YAXIS_ARRDATE;
 	update_pa();
 }
 
@@ -762,7 +758,7 @@ G_MODULE_EXPORT void on_load_itineraries(GtkWidget* widget, gpointer data) {
 	memcpy(pa_points.capcirc_dv, pa_points.all, pa_params.num_itins * sizeof(PorkchopAnalyzerPoint *));
 	sort_porkchop(pa_points.fb_dv, pa_params.num_itins, PA_SORTING_PARAM_FLYBYDV);
 	sort_porkchop(pa_points.capcirc_dv, pa_params.num_itins, PA_SORTING_PARAM_CAPDV);
-	pa_points.curr = pa_last_transfer_type == TF_FLYBY ? pa_points.fb_dv : pa_points.capcirc_dv;
+	pa_points.curr = pa_porkchop_diagram->arr_type == TF_FLYBY ? pa_points.fb_dv : pa_points.capcirc_dv;
 
 	initialize_itinerary_groups();
 	update_camera_to_celestial_system(pa_itin_preview_camera, pa_system, deg2rad(90), 0);
@@ -819,12 +815,12 @@ G_MODULE_EXPORT void show_pa_analysis_parameters() {
 G_MODULE_EXPORT void on_last_transfer_type_changed_pa(GtkWidget* widget, gpointer data) {
 	if(!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(widget))) return;
 	const char *name = gtk_widget_get_name(widget);
-	if		(strcmp(name, "fb") == 0) pa_last_transfer_type = TF_FLYBY;
-	else if	(strcmp(name, "capture") == 0) pa_last_transfer_type = TF_CAPTURE;
-	else if	(strcmp(name, "circ") == 0) pa_last_transfer_type = TF_CIRC;
+	if		(strcmp(name, "fb") == 0) pa_porkchop_diagram->arr_type = TF_FLYBY;
+	else if	(strcmp(name, "capture") == 0) pa_porkchop_diagram->arr_type = TF_CAPTURE;
+	else if	(strcmp(name, "circ") == 0) pa_porkchop_diagram->arr_type = TF_CIRC;
 
 	if(pa_points.curr == NULL) return;
-	pa_points.curr = pa_last_transfer_type == TF_FLYBY ? pa_points.fb_dv : pa_points.capcirc_dv;
+	pa_points.curr = pa_porkchop_diagram->arr_type == TF_FLYBY ? pa_points.fb_dv : pa_points.capcirc_dv;
 
 	update_best_itin();
 	pa_update_preview();
@@ -905,8 +901,8 @@ void apply_filter() {
 		struct PorkchopPoint pp = pa_points.curr[i]->data;
 
 		double dv_sat = pp.dv_dsm;
-		if(pa_last_transfer_type == TF_CAPTURE)	dv_sat += pp.dv_arr_cap;
-		if(pa_last_transfer_type == TF_CIRC)	dv_sat += pp.dv_arr_circ;
+		if(pa_porkchop_diagram->arr_type == TF_CAPTURE)	dv_sat += pp.dv_arr_cap;
+		if(pa_porkchop_diagram->arr_type == TF_CIRC)	dv_sat += pp.dv_arr_circ;
 
 		if(	pp.dep_date 		< min[PA_DEP] 	|| pp.dep_date 			> max[PA_DEP] ||
 			pp.dep_date+pp.dur 	< min[PA_ARR] 	|| pp.dep_date+pp.dur 	> max[PA_ARR] ||

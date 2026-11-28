@@ -207,6 +207,8 @@ int get_path_from_file_chooser(char *filepath, char *extension, GtkFileChooserAc
 
 			sprintf(filepath, "%s", filepath_temp);
 			g_free(filepath_temp);
+		} else {
+			filepath[0] = '\0';
 		}
 		// Destroy the dialog
 		gtk_widget_destroy(dialog);
