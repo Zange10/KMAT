@@ -60,7 +60,7 @@ struct ItinLoadFileResults {
 // store itineraries in binary file from multiple departures (pre-order storing)
 void store_itineraries_in_bfile(struct ItinStep **departures, int num_nodes, int num_deps, int num_itins, Itin_Calc_Data calc_data, CelestSystem *system, char *filepath, int file_type);
 
-// void print_header_data_to_string(ItinStepBinHeaderData header, char *string, enum DateType date_format);
+void print_file_header_and_calc_data_to_string(char *string, ItinsLoadFileResults file_data, DateSystem date_system);
 
 // load itineraries from binary file for multiple departures (from pre-order storing)
 ItinsLoadFileResults load_itineraries_from_bfile(char *filepath, bool is_single_itin);

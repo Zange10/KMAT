@@ -231,7 +231,7 @@ double calc_step_dv_pa(struct ItinStep *step) {
 double calc_total_dv_pa() {
 	if(pa_curr_transfer == NULL) return 0;
 	double dv = 0;
-	struct ItinStep *step = get_first(pa_curr_transfer);
+	struct ItinStep *step = get_last(pa_curr_transfer);
 	while(step != NULL) {
 		dv += calc_step_dv_pa(step);
 		step = step->prev;
@@ -660,21 +660,13 @@ G_MODULE_EXPORT void on_load_itineraries(GtkWidget* widget, gpointer data) {
 	pa_params.file_header_data = results.header;
 	pa_params.calc_data = results.itins.calc_data;
 
-	printf("Version: %d\t", results.header.file_version);
-	printf("File type: %d\t", results.header.file_type);
-	printf("Num deps: %d\t", results.header.num_deps);
-	printf("Num nodes: %d\t", results.header.num_nodes);
-	printf("Num itins: %d\t", results.header.num_itins);
-	printf("Valid: %d\n", results.header.valid);
-	printf("%s\t%s\n", results.system->name, results.system->cb->name);
-
-	printf("Mindep: %f\t", results.itins.calc_data.min_dep_t);
-	printf("Maxdep: %f\t", results.itins.calc_data.max_dep_t);
-	printf("Maxarr: %f\t", results.itins.calc_data.max_arr_t);
-	printf("Maxdur: %f\t", results.itins.calc_data.max_dur);
-	printf("lam: %d\t", results.itins.calc_data.max_num_lambert_revolutions);
-	printf("deps: %d\t", results.itins.calc_data.num_transfer_per_dep);
-	printf("\n");
+	char param_string[1000];
+	print_file_header_and_calc_data_to_string(
+		param_string,
+		(ItinsLoadFileResults) {.header = pa_params.file_header_data, .system = pa_system, .itins.calc_data = pa_params.calc_data},
+		get_settings_datetime_system()
+	);
+	printf("%s\n", param_string);
 
 	pa_points.all = malloc(pa_params.num_itins * sizeof(PorkchopAnalyzerPoint *));
 	int index = 0;
@@ -717,10 +709,14 @@ G_MODULE_EXPORT void on_save_curr_itinerary(GtkWidget* widget, gpointer data) {
 }
 
 G_MODULE_EXPORT void show_pa_analysis_parameters() {
-	// if(pa_analysis_params.num_deps == 0) return;
-	// char param_string[1000];
-	// print_header_data_to_string(pa_analysis_params, param_string, get_settings_datetime_type());
-	// show_msg_window(param_string);
+	if(pa_params.num_deps == 0) return;
+	char param_string[1000];
+	print_file_header_and_calc_data_to_string(
+		param_string,
+		(ItinsLoadFileResults) {.header = pa_params.file_header_data, .system = pa_system, .itins.calc_data = pa_params.calc_data},
+		get_settings_datetime_system()
+	);
+	show_msg_window(param_string);
 }
 
 G_MODULE_EXPORT void on_last_transfer_type_changed_pa(GtkWidget* widget, gpointer data) {
@@ -870,7 +866,6 @@ G_MODULE_EXPORT void on_pa_update(GtkWidget* widget, gpointer data) {
 	if(pa_params.num_itins == 0) return;
 	reset_min_max_feedback(0);
 	apply_filter();
-	// update_best_itin();
 	update_pa(false);
 }
 
@@ -906,6 +901,5 @@ G_MODULE_EXPORT void on_switch_steps_groups(GtkWidget* widget, gpointer data) {
 void end_porkchop_analyzer() {
 	free_all_porkchop_analyzer_itins();
 	destroy_camera(pa_itin_preview_camera);
-	// destroy_screen(pa_porkchop_screen);
 	destroy_porkchop_diagram(pa_porkchop_diagram);
 }

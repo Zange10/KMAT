@@ -186,6 +186,13 @@ ItinsLoadFileResults load_itineraries_from_bfile(char *filepath, bool is_single_
 	system = load_celestial_system_from_bfile(file, bin_versions.system_version, bin_versions.body_version);
 
 
+	if(header_data.file_version >= 3 && header_data.file_version <= 5) {
+		calc_data.min_dep_t -= system->ut0*86400;	// correction that could not have been done before system was initialised
+		calc_data.max_dep_t -= system->ut0*86400;	// correction that could not have been done before system was initialised
+		calc_data.max_arr_t -= system->ut0*86400;	// correction that could not have been done before system was initialised
+	}
+
+
 	// ITINERARY SEQUENCE & CALC DATA
 	if(header_data.file_type == BIN_FILE_TYPE_ITIN) {
 		int *bodies_id = load_single_itin_seq_from_bfile(file, header_data.num_nodes, bin_versions.file_version);
@@ -682,54 +689,58 @@ ItinsLoadFileResults load_itineraries_from_bfile(char *filepath, bool is_single_
 // 	return header_data;
 // }
 
-// void print_header_data_to_string(ItinStepBinHeaderData header, char *string, enum DateType date_format) {
-// 	sprintf(string, "Number of stored nodes: %d\n", header.num_nodes);
-// 	sprintf(string, "%sNumber of Departures: %d\n", string, header.num_deps);
-// 	if(header.file_version > 2) {
-// 		sprintf(string, "%sNumber of Itineraries: %d\n", string, header.num_itins);
-// 		char date_string[32];
-// 		date_to_string(convert_JD_date(header.calc_data.jd_min_dep, date_format), date_string, 1);
-// 		sprintf(string, "%sMin departure date: %s\n", string, date_string);
-// 		date_to_string(convert_JD_date(header.calc_data.jd_max_dep, date_format), date_string, 1);
-// 		sprintf(string, "%sMax departure date: %s\n", string, date_string);
-// 		date_to_string(convert_JD_date(header.calc_data.jd_max_arr, date_format), date_string, 1);
-// 		sprintf(string, "%sMax arrival date: %s\n", string, date_string);
-// 		sprintf(string, "%sMax duration: %.2f days\n", string, header.calc_data.max_duration);
-// 		sprintf(string, "%sDep date step: %.4f days\n", string, header.calc_data.step_dep_date);
-// 		sprintf(string, "%sNum of deps per date: %d\n", string, header.calc_data.num_deps_per_date);
-// 		sprintf(string, "%sMax num of waiting orbits: %d\n", string, header.calc_data.max_num_waiting_orbits);
-// 		sprintf(string, "%sMax tot dv: %.0f m/s\n", string, header.calc_data.dv_filter.max_totdv);
-// 		sprintf(string, "%sMax dep dv: %.0f m/s\n", string, header.calc_data.dv_filter.max_depdv);
-// 		sprintf(string, "%sMax sat dv: %.0f m/s\n", string, header.calc_data.dv_filter.max_satdv);
-// 		if(header.file_version >= 5) {
-// 			sprintf(string, "%sLambert accuracy: %.2e s\n", string, header.calc_data.calc_acc.lambert);
-// 			sprintf(string, "%sFly-by Pos accuracy: %.2e m\n", string, header.calc_data.calc_acc.fb_finder);
-// 		} else {
-// 			sprintf(string, "%sLambert accuracy: %.2e s\n", string, 1.0);
-// 			sprintf(string, "%sFly-by Pos accuracy: %.2e m\n", string, 1.0);
-// 		}
-// 		sprintf(string, "%sDeparture Periapsis: %.0fkm\n", string, header.calc_data.dv_filter.dep_periapsis / 1e3);
-// 		sprintf(string, "%sArrival Periapsis: %.0fkm\n", string, header.calc_data.dv_filter.arr_periapsis / 1e3);
-// 		if(header.calc_data.dv_filter.last_transfer_type == TF_FLYBY)
-// 			sprintf(string, "%sLast transfer type: Fly-By\n", string);
-// 		if(header.calc_data.dv_filter.last_transfer_type == TF_CAPTURE)
-// 			sprintf(string, "%sLast transfer type: Capture\n", string);
-// 		if(header.calc_data.dv_filter.last_transfer_type == TF_CIRC)
-// 			sprintf(string, "%sLast transfer type: Circularization\n", string);
-//
-// 		if(header.calc_data.seq_info.to_target.type == ITIN_SEQ_INFO_TO_TARGET) {
-// 			sprintf(string, "%sDeparture body: %s\n", string, header.calc_data.seq_info.to_target.dep_body->name);
-// 			sprintf(string, "%sArrival body: %s\n", string, header.calc_data.seq_info.to_target.arr_body->name);
-// 			sprintf(string, "%sAllowed Fly-By bodies:\n", string);
-// 			for(int i = 0; i < header.calc_data.seq_info.to_target.num_flyby_bodies; i++) sprintf(string, "%s  - %s\n", string, header.calc_data.seq_info.to_target.flyby_bodies[i]->name);
-// 		} else if(header.calc_data.seq_info.spec_seq.type == ITIN_SEQ_INFO_SPEC_SEQ) {
-// 			sprintf(string, "%sSequence:\n", string);
-// 			for(int i = 0; i < header.calc_data.seq_info.spec_seq.num_steps; i++) sprintf(string, "%s  %d. %s\n", string, i+1, header.calc_data.seq_info.spec_seq.bodies[i]->name);
-// 		}
-// 	} else {
-// 		sprintf(string, "%s\nCan't find further analysis parameters because the analysis file\nwas created in version 1.2.2 or before\n", string);
-// 	}
-// }
+void print_file_header_and_calc_data_to_string(char *string, ItinsLoadFileResults file_data, DateSystem date_system) {
+	ItinFileHeaderData header = file_data.header;
+	CelestSystem *system = file_data.system;
+
+	sprintf(string, "Number of stored nodes: %d\n", header.num_nodes);
+	sprintf(string, "%sNumber of Departures: %d\n", string, header.num_deps);
+	if(header.file_version > 2) {
+		Itin_Calc_Data calc_data = file_data.itins.calc_data;
+		sprintf(string, "%sNumber of Itineraries: %d\n\n", string, header.num_itins);
+		char date_string[32];
+		date_to_string(convert_JD_date(seconds2epoch(calc_data.min_dep_t, system->ut0, date_system), date_system), date_string, 1);
+		sprintf(string, "%sMin departure date: %s\n", string, date_string);
+		date_to_string(convert_JD_date(seconds2epoch(calc_data.max_dep_t, system->ut0, date_system), date_system), date_string, 1);
+		sprintf(string, "%sMax departure date: %s\n", string, date_string);
+		date_to_string(convert_JD_date(seconds2epoch(calc_data.max_arr_t, system->ut0, date_system), date_system), date_string, 1);
+		sprintf(string, "%sMax arrival date: %s\n", string, date_string);
+		sprintf(string, "%sMax duration: %.2f days\n", string, calc_data.max_dur/secs_per_day(date_system));
+		sprintf(string, "%sDep date step: %.4f days\n", string, calc_data.dep_date_step/secs_per_day(date_system));
+		sprintf(string, "%sNum of deps per date: %d\n", string, calc_data.num_transfer_per_dep);
+		sprintf(string, "%sMax num of waiting orbits: %d\n", string, calc_data.max_num_lambert_revolutions);
+		sprintf(string, "%sMax tot dv: %.0f m/s\n", string, calc_data.dv_filter.max_totdv);
+		sprintf(string, "%sMax dep dv: %.0f m/s\n", string, calc_data.dv_filter.max_depdv);
+		sprintf(string, "%sMax sat dv: %.0f m/s\n", string, calc_data.dv_filter.max_satdv);
+		if(header.file_version >= 5) {
+			sprintf(string, "%sLambert accuracy: %.2e s\n", string, calc_data.calc_acc.lambert);
+			sprintf(string, "%sFly-by Pos accuracy: %.2e m\n", string, calc_data.calc_acc.fb_finder);
+		} else {
+			sprintf(string, "%sLambert accuracy: %.2e s\n", string, 1.0);
+			sprintf(string, "%sFly-by Pos accuracy: %.2e m\n", string, 1.0);
+		}
+		sprintf(string, "%sDeparture Periapsis: %.0fkm\n", string, calc_data.dv_filter.dep_periapsis / 1e3);
+		sprintf(string, "%sArrival Periapsis: %.0fkm\n", string, calc_data.dv_filter.arr_periapsis / 1e3);
+		if(calc_data.dv_filter.last_transfer_type == TF_FLYBY)
+			sprintf(string, "%sLast transfer type: Fly-By\n", string);
+		if(calc_data.dv_filter.last_transfer_type == TF_CAPTURE)
+			sprintf(string, "%sLast transfer type: Capture\n", string);
+		if(calc_data.dv_filter.last_transfer_type == TF_CIRC)
+			sprintf(string, "%sLast transfer type: Circularization\n", string);
+
+		if(calc_data.seq_info.to_target.type == ITIN_SEQ_INFO_TO_TARGET) {
+			sprintf(string, "%sDeparture body: %s\n", string, calc_data.seq_info.to_target.dep_body->name);
+			sprintf(string, "%sArrival body: %s\n", string, calc_data.seq_info.to_target.arr_body->name);
+			sprintf(string, "%sAllowed Fly-By bodies:\n", string);
+			for(int i = 0; i < calc_data.seq_info.to_target.num_flyby_bodies; i++) sprintf(string, "%s  - %s\n", string, calc_data.seq_info.to_target.flyby_bodies[i]->name);
+		} else if(calc_data.seq_info.spec_seq.type == ITIN_SEQ_INFO_SPEC_SEQ) {
+			sprintf(string, "%sSequence:\n", string);
+			for(int i = 0; i < calc_data.seq_info.spec_seq.num_steps; i++) sprintf(string, "%s  %d. %s\n", string, i+1, calc_data.seq_info.spec_seq.bodies[i]->name);
+		}
+	} else {
+		sprintf(string, "%s\nCan't find further analysis parameters because the analysis file\nwas created in version 1.2.2 or before\n", string);
+	}
+}
 
 // struct ItinsLoadFileResults load_itineraries_from_bfile(char *filepath) {
 // 	struct ItinStep **departures = NULL;
