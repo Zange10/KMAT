@@ -206,6 +206,8 @@ ItinsLoadFileResults load_itineraries_from_bfile(char *filepath, bool is_single_
 	} else {
 		if(header_data.file_version >= 3 && header_data.file_version <= 5) {
 			calc_data.seq_info = load_seqinfo_from_old_bfile(file, system);
+		} else if(header_data.file_version == 6) {
+			calc_data = load_calcdata_from_bfile(file, bin_versions.calcdata_version, system);
 		}
 	}
 

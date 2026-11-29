@@ -177,7 +177,7 @@ void *calc_itins_from_departure(void *args) {
 		}
 
 		double progress = get_incr_thread_counter(1)+1;	// +1 because it gets the last value, not the incremented value
-		show_progress("Transfer Calculation progress", progress, 1);
+		show_progress("Transfer Calculation progress", progress/thread_progress_and_prop_info.total_num_deps, 1);
 		incr_thread_counter_by_amount(2, get_number_of_itineraries(get_first(curr_step)));
 		index = get_incr_thread_counter(0);
 		t_dep = min_dep_t + index*calc_data->dep_date_step;

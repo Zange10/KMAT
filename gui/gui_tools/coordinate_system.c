@@ -322,9 +322,9 @@ void add_data3_to_coordinate_system(CoordinateSystem *coord_sys, DataArray3 *dat
 		new_group->points[i].y = data[i].y;
 
 		double color_bias = (data[i].z - min_z) / (max_z - min_z);
-		double r = i == 0 ? 1 : color_bias;
-		double g = i == 0 ? 0 : 1-color_bias;
-		double b = i == 0 ? 0 : 4*pow(color_bias-0.5,2);
+		double r = color_bias;
+		double g = 1-color_bias;
+		double b = 4*pow(color_bias-0.5,2);
 		new_group->points[i].color = (PixelColor) {r, g, b};
 
 		if(coord_sys->num_point_groups == 0 && i == 0) {

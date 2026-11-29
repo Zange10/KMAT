@@ -55,7 +55,7 @@ void sort_porkchop(PorkchopAnalyzerPoint **pp, int num_itins, enum PorkchopAnaly
 		switch(sort_param) {
 			case PA_SORTING_PARAM_CAPDV:	// does not make a difference sorting-wise to circ
 			case PA_SORTING_PARAM_CIRCDV:
-				vals[i] = pp[i]->data.dv_dep + pp[i]->data.dv_dsm + pp[i]->data.dv_arr_circ;
+				vals[i] = pp[i]->data.dv_arr_circ;
 			case PA_SORTING_PARAM_FLYBYDV:
 				vals[i] += pp[i]->data.dv_dep + pp[i]->data.dv_dsm; break;
 			default:

@@ -116,6 +116,7 @@ void load_seqinfo_from_bfile(FILE *file, ItinSequenceInfo *seq_info, CelestSyste
 		seq_info->spec_seq.system = system;
 		seq_info->spec_seq.type = type;
 		read_u32(file, &seq_info->spec_seq.num_steps);
+		seq_info->spec_seq.bodies = malloc(seq_info->spec_seq.num_steps * sizeof(Body*));
 		for(int i = 0; i < seq_info->spec_seq.num_steps; i++) {
 			read_u32(file, &body_id); seq_info->spec_seq.bodies[i] = system->bodies[body_id];
 		}
@@ -141,9 +142,9 @@ Itin_Calc_Data load_calcdata_from_bfile(FILE *file, int calcdata_version, Celest
 	} else if(calcdata_version == 2) {
 		struct CalcDataBinV2 calc_data_bin;
 		fread(&calc_data_bin, sizeof(struct CalcDataBinV2), 1, file);
-		calc_data.min_dep_t = calc_data_bin.jd_min_dep*86400;	// needs to be corrected later after system has been initialised
-		calc_data.max_dep_t = calc_data_bin.jd_max_dep*86400;	// needs to be corrected later after system has been initialised
-		calc_data.max_arr_t = calc_data_bin.jd_max_arr*86400;	// needs to be corrected later after system has been initialised
+		calc_data.min_dep_t = calc_data_bin.jd_min_dep*86400;	// needs to be corrected later after system has been initialized
+		calc_data.max_dep_t = calc_data_bin.jd_max_dep*86400;	// needs to be corrected later after system has been initialized
+		calc_data.max_arr_t = calc_data_bin.jd_max_arr*86400;	// needs to be corrected later after system has been initialized
 		calc_data.max_dur = calc_data_bin.max_duration*86400;
 		calc_data.max_num_lambert_revolutions = calc_data_bin.max_num_waiting_orbits;
 		calc_data.dep_date_step = calc_data_bin.step_dep_date*86400;

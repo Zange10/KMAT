@@ -118,8 +118,8 @@ Body ** get_bodies_from_grid(GtkWidget *grid, int num_bodies) {
 
 
 
-struct Itin_Calc_Data ic_calc_data;
-struct Itin_Calc_Results ic_results;
+Itin_Calc_Data ic_calc_data;
+Itin_Calc_Results ic_results;
 
 void save_itineraries_ic(struct ItinStep **departures, int num_deps, int num_nodes, int num_itins) {
 	if(departures == NULL || num_deps == 0) return;
