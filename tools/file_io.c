@@ -187,9 +187,9 @@ ItinsLoadFileResults load_itineraries_from_bfile(char *filepath, bool is_single_
 
 
 	if(header_data.file_version >= 3 && header_data.file_version <= 5) {
-		calc_data.min_dep_t -= system->ut0*86400;	// correction that could not have been done before system was initialised
-		calc_data.max_dep_t -= system->ut0*86400;	// correction that could not have been done before system was initialised
-		calc_data.max_arr_t -= system->ut0*86400;	// correction that could not have been done before system was initialised
+		calc_data.min_dep_t -= system->ut0*86400;	// correction that could not have been done before system was initialized
+		calc_data.max_dep_t -= system->ut0*86400;	// correction that could not have been done before system was initialized
+		calc_data.max_arr_t -= system->ut0*86400;	// correction that could not have been done before system was initialized
 	}
 
 

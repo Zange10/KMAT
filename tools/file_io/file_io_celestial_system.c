@@ -125,7 +125,7 @@ CelestSystem * load_celestial_system_from_bfile(FILE *file, int system_version, 
 
 	if(system->prop_method == EPHEMS) {
 		for(int i = 0; i < system->num_bodies; i++) {
-			get_body_ephems(system->bodies[i], (Datetime){1950, 1, 1},(Datetime){1950, 1, 1}, (Datetime){0,1}, "../Ephemerides");
+			get_body_ephems(system->bodies[i], (Datetime){1950, 1, 1},(Datetime){2100, 1, 1}, (Datetime){0,1}, "../Ephemerides");
 		}
 	}
 	return system;

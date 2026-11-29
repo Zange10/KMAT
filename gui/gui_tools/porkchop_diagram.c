@@ -146,6 +146,21 @@ void scatter_points_in_porkchop_diagram(PorkchopDiagram *pcd, PorkchopAnalyzerPo
 	on_porkchop_mouse_move(pcd->coord_sys->screen->drawing_area, &event, pcd);
 }
 
+void set_porkchop_points_outside_screen_to_outside_filter(PorkchopDiagram *pcd) {
+	for(int i = 0; i < pcd->num_points; i++) {
+		if(!pcd->points[i]->inside_filter) continue;
+
+		Vector2 origin = pcd->coord_sys->origin;
+
+		double jd_dep = seconds2epoch(pcd->points[i]->data.dep_date, pcd->system->ut0, get_settings_datetime_system());
+		double dur = pcd->points[i]->data.dur / secs_per_day(get_settings_datetime_system());
+		double jd_arr = jd_dep + dur;
+
+		Vector2 p = to_coordinate_system_space(vec2(jd_dep, pcd->y_axis_type == PC_YAXIS_DUR ? dur : jd_arr), pcd->coord_sys);
+		if(p.x < origin.x || p.y > origin.y || p.x > pcd->coord_sys->screen->width || p.y < 0) pcd->points[i]->inside_filter = false;
+	}
+}
+
 void destroy_porkchop_diagram(PorkchopDiagram *pcd) {
 	destroy_coordinate_system(pcd->coord_sys);
 	free(pcd);

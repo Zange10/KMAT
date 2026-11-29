@@ -11,55 +11,6 @@ void print_itinerary(struct ItinStep *itin, CelestSystem *system, DateSystem dat
 	print_date(convert_JD_date(epoch, date_system), 0);
 }
 
-
-// void store_step_in_file(struct ItinStep *step, FILE *file, int layer, int variation) {
-// 	fprintf(file, "#%d#%d\n", layer, variation);
-// 	fprintf(file, "Date: %f\n", step->date);
-// 	fprintf(file, "r: %lf, %lf, %lf\n", step->r.x, step->r.y, step->r.z);
-// 	fprintf(file, "v_dep: %f, %f, %f\n", step->v_dep.x, step->v_dep.y, step->v_dep.z);
-// 	fprintf(file, "v_arr: %f, %f, %f\n", step->v_arr.x, step->v_arr.y, step->v_arr.z);
-// 	fprintf(file, "v_body: %f, %f, %f\n", step->v_body.x, step->v_body.y, step->v_body.z);
-// 	fprintf(file, "Next Steps: %d\n", step->num_next_nodes);
-//
-// 	for(int i = 0; i < step->num_next_nodes; i++) {
-// 		store_step_in_file(step->next[i], file, layer + 1, i);
-// 	}
-// }
-
-// void store_itineraries_in_file(struct ItinStep **departures, int num_nodes, int num_deps) {
-// 	char filename[50];  // 14 for date + 4 for .csv + 1 for string terminator
-// 	sprintf(filename, "./Itineraries/test.transfer");
-// 	int num_steps = get_num_of_itin_layers(departures[0]);
-// 	printf("Filesize: ~%.3f MB\n", (double)num_nodes*240/1e6);
-//
-// 	FILE *file;
-// 	file = fopen(filename,"w");
-//
-// 	fprintf(file, "Number of stored nodes: %d\n", num_nodes);
-// 	fprintf(file, "Number of Departures: %d, Number of Steps: %d\n", num_deps, num_steps);
-//
-// 	struct ItinStep *ptr = departures[0];
-//
-// 	fprintf(file, "Bodies: ");
-// 	while(ptr != NULL) {
-// 		if(ptr->body != NULL) fprintf(file, "%d", ptr->body->id);
-// 		else fprintf(file, "-");
-// 		if(ptr->next != NULL) {
-// 			fprintf(file, ",");
-// 			ptr = ptr->next[0];
-// 		} else {
-// 			fprintf(file, "#\n");
-// 			break;
-// 		}
-// 	}
-//
-// 	for(int i = 0; i < num_deps; i++) {
-// 		store_step_in_file(departures[i], file, 0, i);
-// 	}
-//
-// 	fclose(file);
-// }
-
 void itinerary_short_overview_to_string(struct ItinStep *step, CelestSystem *system, DateSystem date_system, double dep_periapsis, double arr_periapsis, char *string) {
 	sprintf(string, "");
 	if(step == NULL) return;
@@ -81,7 +32,7 @@ void itinerary_short_overview_to_string(struct ItinStep *step, CelestSystem *sys
 	epoch = seconds2epoch(get_last(step)->t, system->ut0, date_system);
 	date_to_string(convert_JD_date(epoch, date_system), date_string, 1);
 
-	double duration_in_days = (get_last(step)->t-get_first(step)->t)/(date_system.hours_per_day*60*60);
+	double duration_in_days = (get_last(step)->t-get_first(step)->t)/secs_per_day(date_system);
 	sprintf(string, "%sArrival: %s\nDuration: %.2f days\n", string, date_string, duration_in_days);
 
 	struct PorkchopPoint pp = create_porkchop_point(get_last(step), dep_periapsis, arr_periapsis);
@@ -101,10 +52,8 @@ void itinerary_short_overview_to_string(struct ItinStep *step, CelestSystem *sys
 		else sprintf(string, "%sFly-By %d", string, step_id);
 		sprintf(string, "%s (%s): | %s", string, step->body->name, date_string);
 		if(step_id == 0) {
-//			sprintf(string, "%sPeriapsis: %.2fkm\n", string, dep_periapsis/1e3);
 			sprintf(string, "%s\n", string);
 		} else if(step->next == NULL) {
-//			sprintf(string, "%sPeriapsis: %.2fkm\n", string, arr_periapsis/1e3);
 			sprintf(string, "%s\n", string);
 		} else {
 			Vector3 v_arr = step->v_arr;
@@ -140,7 +89,7 @@ void itinerary_detailed_overview_to_string(struct ItinStep *step, CelestSystem *
 	epoch = seconds2epoch(get_last(step)->t, system->ut0, date_system);
 	date_to_string(convert_JD_date(epoch, date_system), date_string, 1);
 
-	double duration_in_days = (get_last(step)->t-get_first(step)->t)/(date_system.hours_per_day*60*60);
+	double duration_in_days = (get_last(step)->t-get_first(step)->t)/secs_per_day(date_system);
 	sprintf(string, "%sArrival: %s\nDuration: %.2f days\n", string, date_string, duration_in_days);
 
 	struct PorkchopPoint pp = create_porkchop_point(get_last(step), dep_periapsis, arr_periapsis);
@@ -158,7 +107,7 @@ void itinerary_detailed_overview_to_string(struct ItinStep *step, CelestSystem *
 		if(step_id == 0) sprintf(string, "%s\nDeparture", string);
 		else if(step->next == NULL) sprintf(string, "%s\nArrival", string);
 		else sprintf(string, "%s\nFly-By %d", string, step_id);
-		double elapsed_days = (step->t-get_first(step)->t)/(date_system.hours_per_day*60*60);
+		double elapsed_days = (step->t-get_first(step)->t)/secs_per_day(date_system);
 		sprintf(string, "%s (%s):\nDate: %s  (T+%.2f days)\n", string, step->body->name, date_string, elapsed_days);
 		if(step_id == 0) {
 			sprintf(string, "%sPeriapsis: %.2fkm\n", string, dep_periapsis/1e3);
@@ -205,7 +154,7 @@ void itinerary_step_parameters_to_string(char *s_labels, char *s_values, DateSys
 				rad2deg(hyp_params.outgoing.bplane_angle), rad2deg(hyp_params.outgoing.decl));
 
 	} else if(step->num_next_nodes == 0) {
-		double duration_in_days = (get_last(step)->t-get_first(step)->t)/(date_system.hours_per_day*60*60);
+		double duration_in_days = (step->t-get_first(step)->t)/secs_per_day(date_system);
 		hyp_params = get_hyperbola_params(step->v_arr, vec3(0,0,0), step->v_body, step->body, arr_periapsis, HYP_ARRIVAL);
 		sprintf(s_labels, "Arrival\n"
 						  "T+:\n"
@@ -237,7 +186,7 @@ void itinerary_step_parameters_to_string(char *s_labels, char *s_values, DateSys
 
 			hyp_params = get_hyperbola_params(step->v_arr, step->next[0]->v_dep,
 											  step->v_body, step->body, 0, HYP_FLYBY);
-			double duration_in_days = (get_last(step)->t-get_first(step)->t)/(date_system.hours_per_day*60*60);
+			double duration_in_days = (step->t-get_first(step)->t)/secs_per_day(date_system);
 
 			sprintf(s_labels, "Hyperbola\n"
 							  "T+:\n"
@@ -270,7 +219,7 @@ void itinerary_step_parameters_to_string(char *s_labels, char *s_values, DateSys
 					rad2deg(hyp_params.outgoing.bplane_angle), rad2deg(hyp_params.outgoing.decl),
 					rad2deg(hyp_params.outgoing.bvazi));
 		} else {
-			double duration_in_days = (get_last(step)->t-get_first(step)->t)/(date_system.hours_per_day*60*60);
+			double duration_in_days = (step->t-get_first(step)->t)/secs_per_day(date_system);
 			double dist_to_sun = mag_vec3(step->r);
 
 			Vector3 orbit_prograde = step->v_arr;

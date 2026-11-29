@@ -318,13 +318,13 @@ void pa_update_preview() {
 	}
 }
 
-void reset_min_max_feedback(int take_hidden_group_into_account) {
+void reset_min_max_feedback() {
 	if(pa_params.num_itins == 0) return;
 	int cap = pa_porkchop_diagram->arr_type == TF_CAPTURE, circ = pa_porkchop_diagram->arr_type == TF_CIRC;
 
 	PorkchopAnalyzerPoint **points = pa_points.curr;
 	int first_show_idx = 0;
-	while(!take_hidden_group_into_account && (!points[first_show_idx]->group->show || !points[first_show_idx]->inside_filter)) {
+	while(!points[first_show_idx]->group->show || !points[first_show_idx]->inside_filter) {
 		first_show_idx++;
 		if(first_show_idx == pa_params.num_itins) return;
 	}
@@ -349,7 +349,7 @@ void reset_min_max_feedback(int take_hidden_group_into_account) {
 	double dep_dv, sat_dv, tot_dv, dep_t, arr_t, dur;
 
 	for(int i = first_show_idx+1; i < pa_params.num_itins; i++) {
-		if(!take_hidden_group_into_account && (!points[i]->group->show || !points[i]->inside_filter)) continue;
+		if(!points[i]->group->show || !points[i]->inside_filter) continue;
 		pp = points[i]->data;
 		dep_dv = pp.dv_dep;
 		sat_dv = pp.dv_dsm + pp.dv_arr_cap*cap + pp.dv_arr_circ*circ;
@@ -695,7 +695,7 @@ G_MODULE_EXPORT void on_load_itineraries(GtkWidget* widget, gpointer data) {
 	update_best_itin();
 	pa_update_preview();
 	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system, true);
-	reset_min_max_feedback(1);
+	reset_min_max_feedback();
 }
 
 G_MODULE_EXPORT void on_save_curr_itinerary(GtkWidget* widget, gpointer data) {
@@ -732,40 +732,13 @@ G_MODULE_EXPORT void on_last_transfer_type_changed_pa(GtkWidget* widget, gpointe
 	update_best_itin();
 	pa_update_preview();
 	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system, false);
-	reset_min_max_feedback(0);
 }
 
 void update_pa(bool reset_pc_bdrs) {
 	scatter_points_in_porkchop_diagram(pa_porkchop_diagram, pa_points.curr, pa_params.num_itins, pa_system, reset_pc_bdrs);
 	pa_update_preview();
 	update_group_overview();
-	reset_min_max_feedback(0);
 }
-
-// gboolean are_any_porkchop_points_in_filter(const double min[6], const double max[6]) {
-// 	// show only groups inside filter in gui (setting visible below)
-// 	for(int group_idx = 0; group_idx < pa_num_groups; group_idx++) pa_groups_depr[group_idx].has_itin_inside_filter = 0;
-//
-// 	int init_num_itins = 0;
-//
-// 	struct PorkchopPoint pp;
-// 	for(int i = 0; i < pa_num_itins; i++) {
-// 		if(pa_porkchop_points[i].inside_filter && pa_porkchop_points[i].group->show_group) init_num_itins++;
-// 		pp = pa_porkchop_points[i].data;
-//
-// 		double dv_sat = pp.dv_dsm;
-// 		if(pa_last_transfer_type == TF_CAPTURE)	dv_sat += pp.dv_arr_cap;
-// 		if(pa_last_transfer_type == TF_CIRC)	dv_sat += pp.dv_arr_circ;
-//
-// 		if(	!(pp.dep_date 			< min[PA_DEP] || pp.dep_date 			> max[PA_DEP] ||
-// 			  pp.dep_date+pp.dur 	< min[PA_ARR] || pp.dep_date+pp.dur 	> max[PA_ARR] ||
-// 			  pp.dur 				< min[PA_DUR] || pp.dur 				> max[PA_DUR] ||
-// 			  pp.dv_dep + dv_sat	< min[PA_TOTDV] || pp.dv_dep + dv_sat	> max[PA_TOTDV] ||
-// 			  pp.dv_dep 			< min[PA_DEPDV] || pp.dv_dep 			> max[PA_DEPDV] ||
-// 			  dv_sat 				< min[PA_SATDV] || dv_sat 				> max[PA_SATDV])) return TRUE;
-// 	}
-// 	return FALSE;
-// }
 
 void apply_filter() {
 	if(pa_params.num_itins == 0) return;
@@ -822,57 +795,27 @@ void apply_filter() {
 			pa_points.curr[i]->group->has_itin_inside_filter = true;
 		}
 	}
-
-	// if(!are_any_porkchop_points_in_filter(min, max)) return;
-
-	// show only groups inside filter in gui (setting visible below)
-	// for(int group_idx = 0; group_idx < pa_num_groups; group_idx++) pa_groups[group_idx].has_itin_inside_filter = 0;
-
-	// int init_num_itins = 0, rem_num_itins = 0;
-	//
-	// struct PorkchopPoint pp;
-	// for(int i = 0; i < pa_num_itins; i++) {
-	// 	if(pa_porkchop_points[i].inside_filter && pa_porkchop_points[i].group->show_group) init_num_itins++;
-	//
-	// 	pa_porkchop_points[i].inside_filter = 1;
-	// 	pp = pa_porkchop_points[i].data;
-	//
-	// 	double dv_sat = pp.dv_dsm;
-	// 	if(pa_last_transfer_type == TF_CAPTURE)	dv_sat += pp.dv_arr_cap;
-	// 	if(pa_last_transfer_type == TF_CIRC)	dv_sat += pp.dv_arr_circ;
-	//
-	// 	if(	pp.dep_date 		< min[PA_DEP] 	|| pp.dep_date 			> max[PA_DEP] ||
-	// 		pp.dep_date+pp.dur 	< min[PA_ARR] 	|| pp.dep_date+pp.dur 	> max[PA_ARR] ||
-	// 		pp.dur 				< min[PA_DUR] 	|| pp.dur 				> max[PA_DUR] ||
-	// 		pp.dv_dep + dv_sat	< min[PA_TOTDV] || pp.dv_dep + dv_sat	> max[PA_TOTDV] ||
-	// 		pp.dv_dep 			< min[PA_DEPDV] || pp.dv_dep 			> max[PA_DEPDV] ||
-	// 		dv_sat 				< min[PA_SATDV] || dv_sat 				> max[PA_SATDV]) pa_porkchop_points[i].inside_filter = 0;
-	// 	else pa_porkchop_points[i].group->has_itin_inside_filter = 1;
-	//
-	// 	if(pa_porkchop_points[i].inside_filter && pa_porkchop_points[i].group->show_group) rem_num_itins++;
-	// }
 }
 
 G_MODULE_EXPORT void on_apply_filter(GtkWidget* widget, gpointer data) {
 	if(pa_params.num_itins == 0) return;
 	apply_filter();
-	// reset_min_max_feedback(0);
-	// apply_filter();
 	if(!pa_curr_point->inside_filter) update_best_itin();
 	update_pa(true);
 }
 
 G_MODULE_EXPORT void on_pa_update(GtkWidget* widget, gpointer data) {
 	if(pa_params.num_itins == 0) return;
-	reset_min_max_feedback(0);
-	apply_filter();
-	update_pa(false);
+	set_porkchop_points_outside_screen_to_outside_filter(pa_porkchop_diagram);
+	reset_min_max_feedback();
+	on_apply_filter(widget, data);
 }
 
 G_MODULE_EXPORT void on_reset_porkchop(GtkWidget* widget, gpointer data) {
 	if(pa_params.num_itins == 0) return;
 	for(int i = 0; i < pa_params.num_itins; i++) pa_points.curr[i]->inside_filter = 1;
 	for(int i = 0; i < pa_num_groups; i++) {pa_groups[i].show = 1; pa_groups[i].has_itin_inside_filter = 1;}
+	reset_min_max_feedback();
 	update_best_itin();
 	update_pa(true);
 }

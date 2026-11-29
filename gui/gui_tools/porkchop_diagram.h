@@ -18,6 +18,7 @@ typedef struct PorkchopDiagram {
 
 PorkchopDiagram * new_porkchop_diagram(GtkWidget *drawing_area, void (*update_selected_itin)(PorkchopAnalyzerPoint *point), struct ItinStep **curr_itin);
 void scatter_points_in_porkchop_diagram(PorkchopDiagram *pcd, PorkchopAnalyzerPoint **points, int num_itins, CelestSystem *system, bool reset_bdrs);
+void set_porkchop_points_outside_screen_to_outside_filter(PorkchopDiagram *pcd);
 void destroy_porkchop_diagram(PorkchopDiagram *pcd);
 
 #endif //KMAT_PORKCHOP_DIAGRAM_H

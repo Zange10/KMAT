@@ -128,9 +128,9 @@ Itin_Calc_Data load_calcdata_from_bfile(FILE *file, int calcdata_version, Celest
 	if(calcdata_version == 1) {
 		struct CalcDataBinV1 calc_data_bin;
 		fread(&calc_data_bin, sizeof(struct CalcDataBinV1), 1, file);
-		calc_data.min_dep_t = calc_data_bin.jd_min_dep*86400;	// needs to be corrected later after system has been initialised
-		calc_data.max_dep_t = calc_data_bin.jd_max_dep*86400;	// needs to be corrected later after system has been initialised
-		calc_data.max_arr_t = calc_data_bin.jd_max_arr*86400;	// needs to be corrected later after system has been initialised
+		calc_data.min_dep_t = calc_data_bin.jd_min_dep*86400;	// needs to be corrected later after system has been initialized
+		calc_data.max_dep_t = calc_data_bin.jd_max_dep*86400;	// needs to be corrected later after system has been initialized
+		calc_data.max_arr_t = calc_data_bin.jd_max_arr*86400;	// needs to be corrected later after system has been initialized
 		calc_data.max_dur = calc_data_bin.max_duration*86400;
 		calc_data.max_num_lambert_revolutions = calc_data_bin.max_num_waiting_orbits;
 		calc_data.dep_date_step = calc_data_bin.step_dep_date*86400;
