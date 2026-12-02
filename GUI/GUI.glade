@@ -455,7 +455,7 @@
                         <property name="visible">True</property>
                         <property name="can-focus">False</property>
                         <property name="halign">end</property>
-                        <property name="label" translatable="yes">Max Total dv:</property>
+                        <property name="label" translatable="yes">Max Total Δv:</property>
                       </object>
                       <packing>
                         <property name="left-attach">0</property>
@@ -467,7 +467,7 @@
                         <property name="visible">True</property>
                         <property name="can-focus">False</property>
                         <property name="halign">end</property>
-                        <property name="label" translatable="yes">Max Departure dv:</property>
+                        <property name="label" translatable="yes">Max Departure Δv:</property>
                       </object>
                       <packing>
                         <property name="left-attach">0</property>
@@ -479,7 +479,7 @@
                         <property name="visible">True</property>
                         <property name="can-focus">False</property>
                         <property name="halign">end</property>
-                        <property name="label" translatable="yes">Max Satellite dv:</property>
+                        <property name="label" translatable="yes">Max Satellite Δv:</property>
                       </object>
                       <packing>
                         <property name="left-attach">0</property>
@@ -679,7 +679,7 @@
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
                             <property name="halign">end</property>
-                            <property name="label" translatable="yes">Max total dv:</property>
+                            <property name="label" translatable="yes">Max Total Δv:</property>
                           </object>
                           <packing>
                             <property name="left-attach">0</property>
@@ -691,7 +691,7 @@
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
                             <property name="halign">end</property>
-                            <property name="label" translatable="yes">Max departure dv:</property>
+                            <property name="label" translatable="yes">Max Departure Δv:</property>
                           </object>
                           <packing>
                             <property name="left-attach">0</property>
@@ -703,7 +703,7 @@
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
                             <property name="halign">end</property>
-                            <property name="label" translatable="yes">Max Satellite dv:</property>
+                            <property name="label" translatable="yes">Max Satellite Δv:</property>
                           </object>
                           <packing>
                             <property name="left-attach">0</property>
@@ -809,7 +809,7 @@
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
                             <property name="halign">end</property>
-                            <property name="label" translatable="yes">Min Departure date:</property>
+                            <property name="label" translatable="yes">Min Departure Date:</property>
                           </object>
                           <packing>
                             <property name="left-attach">0</property>
@@ -834,7 +834,7 @@
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
                             <property name="halign">end</property>
-                            <property name="label" translatable="yes">Max Departure date:</property>
+                            <property name="label" translatable="yes">Max Departure Date:</property>
                           </object>
                           <packing>
                             <property name="left-attach">0</property>
@@ -1288,7 +1288,7 @@
                                 <property name="visible">True</property>
                                 <property name="can-focus">False</property>
                                 <property name="halign">end</property>
-                                <property name="label" translatable="yes">Satellite dv:</property>
+                                <property name="label" translatable="yes">Satellite Δv:</property>
                                 <property name="single-line-mode">True</property>
                               </object>
                               <packing>
@@ -1357,7 +1357,7 @@
                                 <property name="visible">True</property>
                                 <property name="can-focus">False</property>
                                 <property name="halign">end</property>
-                                <property name="label" translatable="yes">Departure dv:</property>
+                                <property name="label" translatable="yes">Departure Δv:</property>
                                 <property name="single-line-mode">True</property>
                               </object>
                               <packing>
@@ -1370,7 +1370,7 @@
                                 <property name="visible">True</property>
                                 <property name="can-focus">False</property>
                                 <property name="halign">end</property>
-                                <property name="label" translatable="yes">Total dv:</property>
+                                <property name="label" translatable="yes">Total Δv:</property>
                                 <property name="single-line-mode">True</property>
                               </object>
                               <packing>
@@ -1649,7 +1649,7 @@
                                   <object class="GtkLabel">
                                     <property name="visible">True</property>
                                     <property name="can-focus">False</property>
-                                    <property name="label" translatable="yes">Transfer dV:</property>
+                                    <property name="label" translatable="yes">Transfer Δv:</property>
                                   </object>
                                   <packing>
                                     <property name="left-attach">0</property>
@@ -1661,7 +1661,7 @@
                                   <object class="GtkLabel">
                                     <property name="visible">True</property>
                                     <property name="can-focus">False</property>
-                                    <property name="label" translatable="yes">Total dV:</property>
+                                    <property name="label" translatable="yes">Total Δv:</property>
                                   </object>
                                   <packing>
                                     <property name="left-attach">0</property>
@@ -1673,7 +1673,7 @@
                                   <object class="GtkLabel">
                                     <property name="visible">True</property>
                                     <property name="can-focus">False</property>
-                                    <property name="label" translatable="yes">Periapsis:</property>
+                                    <property name="label" translatable="yes">Periapsis (Altitude):</property>
                                   </object>
                                   <packing>
                                     <property name="left-attach">0</property>
@@ -2303,7 +2303,7 @@
                           <object class="GtkLabel">
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
-                            <property name="label" translatable="yes">Total dv:</property>
+                            <property name="label" translatable="yes">Total Δv:</property>
                           </object>
                           <packing>
                             <property name="left-attach">0</property>
@@ -2327,7 +2327,7 @@
                           <object class="GtkLabel">
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
-                            <property name="label" translatable="yes">Transfer dv:</property>
+                            <property name="label" translatable="yes">Step Δv:</property>
                           </object>
                           <packing>
                             <property name="left-attach">0</property>
@@ -5312,7 +5312,7 @@ Kerbal (365d):</property>
                   <object class="GtkLabel">
                     <property name="visible">True</property>
                     <property name="can-focus">False</property>
-                    <property name="label" translatable="yes">Days per year</property>
+                    <property name="label" translatable="yes">Days per Year</property>
                   </object>
                   <packing>
                     <property name="left-attach">0</property>
@@ -5323,7 +5323,7 @@ Kerbal (365d):</property>
                   <object class="GtkLabel">
                     <property name="visible">True</property>
                     <property name="can-focus">False</property>
-                    <property name="label" translatable="yes">Hours per day</property>
+                    <property name="label" translatable="yes">Hours per Day</property>
                   </object>
                   <packing>
                     <property name="left-attach">0</property>
