@@ -2,6 +2,20 @@
 <!-- Generated with glade 3.40.0 -->
 <interface>
   <requires lib="gtk+" version="3.24"/>
+  <object class="GtkAdjustment" id="adj_custom_date_days">
+    <property name="lower">1</property>
+    <property name="upper">1000000</property>
+    <property name="value">365</property>
+    <property name="step-increment">1</property>
+    <property name="page-increment">10</property>
+  </object>
+  <object class="GtkAdjustment" id="adj_custom_date_hrs">
+    <property name="lower">1</property>
+    <property name="upper">1000000</property>
+    <property name="value">24</property>
+    <property name="step-increment">1</property>
+    <property name="page-increment">10</property>
+  </object>
   <object class="GtkDialog" id="msg_window">
     <property name="can-focus">False</property>
     <property name="resizable">False</property>
@@ -5211,7 +5225,7 @@
           </packing>
         </child>
         <child>
-          <!-- n-columns=2 n-rows=2 -->
+          <!-- n-columns=3 n-rows=2 -->
           <object class="GtkGrid">
             <property name="visible">True</property>
             <property name="can-focus">False</property>
@@ -5249,8 +5263,10 @@
                 <property name="active">0</property>
                 <items>
                   <item translatable="yes">ISO Time</item>
+                  <item translatable="yes">Ordinal</item>
                   <item translatable="yes">Kerbal Time</item>
-                  <item translatable="yes">ISO-like Kerbal Time</item>
+                  <item translatable="yes">Kerbal Time (365d)</item>
+                  <item translatable="yes">Custom</item>
                 </items>
                 <signal name="changed" handler="on_change_datetime_type" swapped="no"/>
               </object>
@@ -5263,9 +5279,9 @@
               <object class="GtkLabel">
                 <property name="visible">True</property>
                 <property name="can-focus">False</property>
-                <property name="label" translatable="yes">ISO:
+                <property name="label" translatable="yes">ISO/Ordinal:
 Kerbal:
-ISO-like Kerbal:</property>
+Kerbal (365d):</property>
               </object>
               <packing>
                 <property name="left-attach">0</property>
@@ -5276,13 +5292,96 @@ ISO-like Kerbal:</property>
               <object class="GtkLabel">
                 <property name="visible">True</property>
                 <property name="can-focus">False</property>
-                <property name="label" translatable="yes">1y = 365d | 1d = 24h
+                <property name="label" translatable="yes">Earth/"Real" Time
 1y = 426d | 1d = 6h
 1y = 365d | 1d = 24h</property>
               </object>
               <packing>
                 <property name="left-attach">1</property>
                 <property name="top-attach">1</property>
+              </packing>
+            </child>
+            <child>
+              <!-- n-columns=2 n-rows=3 -->
+              <object class="GtkGrid" id="grid_settings_custom_date">
+                <property name="visible">True</property>
+                <property name="can-focus">False</property>
+                <property name="margin-start">10</property>
+                <property name="column-spacing">10</property>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">Days per year</property>
+                  </object>
+                  <packing>
+                    <property name="left-attach">0</property>
+                    <property name="top-attach">0</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">Hours per day</property>
+                  </object>
+                  <packing>
+                    <property name="left-attach">0</property>
+                    <property name="top-attach">1</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkButton" id="bt_settings_use_custom">
+                    <property name="label" translatable="yes">Use</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">True</property>
+                    <signal name="clicked" handler="on_settings_use_custom" swapped="no"/>
+                  </object>
+                  <packing>
+                    <property name="left-attach">1</property>
+                    <property name="top-attach">2</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkSpinButton" id="sb_settings_custom_date_dpy">
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="halign">start</property>
+                    <property name="width-chars">6</property>
+                    <property name="text" translatable="yes">1</property>
+                    <property name="adjustment">adj_custom_date_days</property>
+                    <property name="numeric">True</property>
+                    <property name="value">1</property>
+                  </object>
+                  <packing>
+                    <property name="left-attach">1</property>
+                    <property name="top-attach">0</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkSpinButton" id="sb_settings_custom_date_hpd">
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="halign">start</property>
+                    <property name="width-chars">6</property>
+                    <property name="text" translatable="yes">1</property>
+                    <property name="adjustment">adj_custom_date_hrs</property>
+                    <property name="value">1</property>
+                  </object>
+                  <packing>
+                    <property name="left-attach">1</property>
+                    <property name="top-attach">1</property>
+                  </packing>
+                </child>
+                <child>
+                  <placeholder/>
+                </child>
+              </object>
+              <packing>
+                <property name="left-attach">2</property>
+                <property name="top-attach">0</property>
+                <property name="height">2</property>
               </packing>
             </child>
           </object>
