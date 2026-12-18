@@ -2,7 +2,7 @@
 #define KMAT_MESH_DRAWING_H
 
 #include "mesh.h"
-#include "geometrylib.h"
+#include "numericslib.h"
 #include "gui/gui_tools/coordinate_system.h"
 
 void draw_mesh_skeleton(Mesh2 *mesh, CoordinateSystem *coord_sys);

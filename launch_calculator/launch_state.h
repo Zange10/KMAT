@@ -1,7 +1,7 @@
 #ifndef KSP_LAUNCH_STATE_H
 #define KSP_LAUNCH_STATE_H
 
-#include "geometrylib.h"
+#include "numericslib.h"
 
 struct LaunchState {
 	double t;			// time since launch [s]

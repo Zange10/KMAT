@@ -2,7 +2,7 @@
 #define KSP_SCREEN_H
 
 #include "gtk/gtk.h"
-#include "geometrylib.h"
+#include "numericslib.h"
 
 // 4 bytes -> 3 color channels and 1 alpha channel
 typedef uint32_t ScreenPixel;

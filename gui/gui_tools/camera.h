@@ -1,7 +1,7 @@
 #ifndef KSP_CAMERA_H
 #define KSP_CAMERA_H
 
-#include "geometrylib.h"
+#include "numericslib.h"
 #include "screen.h"
 #include <gtk/gtk.h>
 

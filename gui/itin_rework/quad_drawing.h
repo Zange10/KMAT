@@ -1,7 +1,7 @@
 #ifndef KMAT_QUAD_DRAWING_H
 #define KMAT_QUAD_DRAWING_H
 
-#include "geometrylib.h"
+#include "numericslib.h"
 #include "gui/gui_tools/coordinate_system.h"
 #include "quad.h"
 

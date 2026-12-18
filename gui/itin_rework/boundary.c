@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "ib_transfer_calc_tools.h"
-#include "external/orbitlib/external/geometrylib/src/data_array_def.h"
+#include "external/orbitlib/external/numericslib/src/data_array_def.h"
 #include "gui/gui_tools/coordinate_system_drawing.h"
 
 

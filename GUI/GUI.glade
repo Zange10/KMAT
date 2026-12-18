@@ -5254,12 +5254,18 @@
 	Format: YYYY-MM-DD (ISO8601)
 	1 year = 365 days (365.25 days); 1 day = 24 hours
     	Use this one only for the real solar system
-2. Kerbal time:
+2. Ordinal:
+	Format: YYYY-DDD
+	1 year = 365 days (365.25 days); 1 day = 24 hours
+    	Use this one only for the real solar system
+3. Kerbal time:
 	Format: YYY-DDD
 	1 year = 426 days; 1 day = 6 hours
-3. ISO-like Kerbal time:
+4. ISO-like Kerbal time:
 	Format: YYY-DDD
-	1 year = 365 days; 1 day = 24 hours</property>
+	1 year = 365 days; 1 day = 24 hours
+5. Custom:
+	Format: YYY-DDD</property>
                 <property name="active">0</property>
                 <items>
                   <item translatable="yes">ISO Time</item>

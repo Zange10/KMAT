@@ -6,7 +6,7 @@
 #include "gui/drawing.h"
 #include "mesh.h"
 #include "mesh_drawing.h"
-#include "geometrylib.h"
+#include "numericslib.h"
 #include "gui/gui_tools/coordinate_system.h"
 #include "gui/itin_rework/ib_transfer_calc.h"
 #include <math.h>

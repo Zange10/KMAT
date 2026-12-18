@@ -1,7 +1,7 @@
 #ifndef KMAT_MESH_H
 #define KMAT_MESH_H
 
-#include "geometrylib.h"
+#include "numericslib.h"
 
 
 typedef struct MeshPoint2 MeshPoint2;

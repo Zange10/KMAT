@@ -2,10 +2,10 @@
 
 #include "gui/gui_manager.h"
 #include "gui/drawing.h"
-#include "geometrylib.h"
+#include "numericslib.h"
 #include <math.h>
 
-#include "external/orbitlib/external/geometrylib/src/data_array_def.h"
+#include "external/orbitlib/external/numericslib/src/data_array_def.h"
 
 
 SegmentGroup * new_segment_group(Body *dep_body, Body *arr_body, CelestSystem *system, LambertBranch lam_branch) {
