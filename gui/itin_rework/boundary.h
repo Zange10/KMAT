@@ -1,7 +1,7 @@
 #ifndef KMAT_BOUNDARY_H
 #define KMAT_BOUNDARY_H
 
-#include "numericslib_datatool.h"
+#include "numericslib.h"
 #include "gui/gui_tools/coordinate_system.h"
 #include "quad.h"
 

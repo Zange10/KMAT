@@ -129,6 +129,10 @@ add_executable(KMAT
         tools/file_io/file_io_versions.h
         gui/gui_tools/porkchop_diagram.c
         gui/gui_tools/porkchop_diagram.h
+        nbody_calculator/dynamics.c
+        nbody_calculator/dynamics.h
+        gui/transfer_app/trajectory_optimizer.c
+        gui/transfer_app/trajectory_optimizer.h
 )
 
 # Platform-specific setup

@@ -13,6 +13,7 @@ void on_coordinate_system_drag(GtkWidget *widget, GdkEventButton *event, Coordin
 void update_coordinate_system_hover_position(GtkWidget *widget, GdkEventButton *event, CoordinateSystem *coord_sys);
 void enable_coordinate_system_show_hover_position(GtkWidget *widget, GdkEventButton *event, CoordinateSystem *coord_sys);
 void disable_coordinate_system_show_hover_position(GtkWidget *widget, GdkEventButton *event, CoordinateSystem *coord_sys);
+void on_key_press(GtkWidget *widget, GdkEventKey *event, CoordinateSystem *coord_sys);
 
 CoordinateSystem * new_coordinate_system(GtkWidget *drawing_area) {
 	CoordinateSystem *new_coordinate_system = malloc(sizeof(CoordinateSystem));
@@ -30,7 +31,7 @@ CoordinateSystem * new_coordinate_system(GtkWidget *drawing_area) {
 	new_coordinate_system->origin = vec2(60, new_coordinate_system->screen->height-30);
 	set_screen_background_color(new_coordinate_system->screen, 0.15, 0.15, 0.15);
 
-	gtk_widget_add_events(drawing_area, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_POINTER_MOTION_MASK | GDK_SCROLL_MASK);
+	gtk_widget_add_events(drawing_area, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_POINTER_MOTION_MASK | GDK_SCROLL_MASK | GDK_KEY_PRESS);
 	g_signal_connect(drawing_area, "size-allocate", G_CALLBACK(on_resize_coordinate_system), new_coordinate_system);
 	g_signal_connect(drawing_area, "motion-notify-event", G_CALLBACK(on_coordinate_system_drag), new_coordinate_system);
 	g_signal_connect(drawing_area, "motion-notify-event", G_CALLBACK(update_coordinate_system_hover_position), new_coordinate_system);
@@ -38,6 +39,9 @@ CoordinateSystem * new_coordinate_system(GtkWidget *drawing_area) {
 	g_signal_connect(drawing_area, "leave-notify-event", G_CALLBACK(disable_coordinate_system_show_hover_position), new_coordinate_system);
 	g_signal_connect(drawing_area, "scroll-event", G_CALLBACK(on_coordinate_system_zoom), new_coordinate_system);
 	g_signal_connect(drawing_area, "scroll-event", G_CALLBACK(update_coordinate_system_hover_position), new_coordinate_system);
+	g_signal_connect(drawing_area, "key-press-event", G_CALLBACK(on_key_press), new_coordinate_system);
+
+	gtk_widget_set_can_focus(GTK_WIDGET(drawing_area), true);
 
 	return new_coordinate_system;
 }
@@ -76,27 +80,11 @@ void on_coordinate_system_drag(GtkWidget *widget, GdkEventButton *event, Coordin
 void update_coordinate_system_hover_position(GtkWidget *widget, GdkEventButton *event, CoordinateSystem *coord_sys) {
 	clear_dynamic_screen_layer(coord_sys->screen);
 	Vector2 mouse = {event->x, event->y};
+	coord_sys->mouse_hover_pos = mouse;
 
 	if(!coord_sys->show_hover_position || mouse.x < coord_sys->origin.x || mouse.y > coord_sys->origin.y) {
 		draw_screen(coord_sys->screen);
 		return;
-	}
-
-	switch(coord_sys->groups[0]->plot_type) {
-		case CS_PLOT_TYPE_MESH_INTERPOLATION:
-		case CS_PLOT_TYPE_MESH_SKELETON:
-		case CS_PLOT_TYPE_MESH_TRIANGLE_DEBUG:
-		case CS_PLOT_TYPE_MESH_BOXES:
-			draw_triangle_checks(coord_sys, mouse);
-			break;
-		case CS_PLOT_TYPE_QUAD_INTERPOLATION:
-			draw_quad_value(coord_sys, mouse);
-		case CS_PLOT_TYPE_QUAD_SKELETON:
-		case CS_PLOT_TYPE_QUAD_DEBUG:
-			draw_quad_checks(coord_sys, mouse);
-			break;
-		default:
-			break;
 	}
 
 	draw_hover_position(coord_sys, mouse);
@@ -104,14 +92,9 @@ void update_coordinate_system_hover_position(GtkWidget *widget, GdkEventButton *
 	draw_screen(coord_sys->screen);
 }
 
-
-void on_coordinate_system_zoom(GtkWidget *widget, GdkEventScroll *event, CoordinateSystem *coord_sys) {
-	if(coord_sys->num_point_groups == 0) return;
-	Vector2 mouse = {event->x, event->y};
-
+void zoom_coordinate_system(CoordinateSystem *coord_sys, Vector2 mouse, bool zoom_in) {
 	double dx = coord_sys->max.x-coord_sys->min.x;
 	double dy = coord_sys->max.y-coord_sys->min.y;
-
 
 	// gradients
 	double m_x, m_y;
@@ -126,8 +109,8 @@ void on_coordinate_system_zoom(GtkWidget *widget, GdkEventScroll *event, Coordin
 	double y_ratio = (data_loc.y-coord_sys->min.y)/dy;
 
 
-	if(event->direction == GDK_SCROLL_UP) { dx /= 1.05; dy /= 1.05; }
-	if(event->direction == GDK_SCROLL_DOWN) { dx *= 1.05; dy *= 1.05; }
+	if(zoom_in) { dx /= 1.05; dy /= 1.05; }
+	else { dx *= 1.05; dy *= 1.05; }
 
 	if(mouse.x >= coord_sys->origin.x) {
 		coord_sys->min.x = data_loc.x - x_ratio*dx;
@@ -141,6 +124,26 @@ void on_coordinate_system_zoom(GtkWidget *widget, GdkEventScroll *event, Coordin
 	draw_coordinate_system_data(coord_sys);
 }
 
+void on_coordinate_system_zoom(GtkWidget *widget, GdkEventScroll *event, CoordinateSystem *coord_sys) {
+	if(coord_sys->num_point_groups == 0) return;
+	Vector2 mouse = {event->x, event->y};
+
+	if(event->direction != GDK_SCROLL_UP && event->direction != GDK_SCROLL_DOWN) return;
+
+	zoom_coordinate_system(coord_sys, mouse, event->direction == GDK_SCROLL_UP);
+}
+
+void on_key_press(GtkWidget *widget, GdkEventKey *event, CoordinateSystem *coord_sys) {
+	switch(event->keyval) {
+		case GDK_KEY_plus:
+			zoom_coordinate_system(coord_sys, coord_sys->mouse_hover_pos, true); break;
+		case GDK_KEY_minus:
+			zoom_coordinate_system(coord_sys, coord_sys->mouse_hover_pos, false); break;
+		default:
+			break;
+	}
+}
+
 void on_resize_coordinate_system(GtkWidget *widget, GdkEventButton *event, CoordinateSystem *coord_sys) {
 	resize_screen(coord_sys->screen);
 	coord_sys->origin = vec2(60, coord_sys->screen->height-30);
@@ -149,6 +152,7 @@ void on_resize_coordinate_system(GtkWidget *widget, GdkEventButton *event, Coord
 
 void enable_coordinate_system_show_hover_position(GtkWidget *widget, GdkEventButton *event, CoordinateSystem *coord_sys) {
 	if(coord_sys->num_point_groups > 0)	coord_sys->show_hover_position = true;
+	gtk_widget_grab_focus(GTK_WIDGET(coord_sys->screen->drawing_area));
 }
 
 void disable_coordinate_system_show_hover_position(GtkWidget *widget, GdkEventButton *event, CoordinateSystem *coord_sys) {

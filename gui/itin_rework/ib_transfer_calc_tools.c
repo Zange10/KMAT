@@ -5,8 +5,6 @@
 #include "numericslib.h"
 #include <math.h>
 
-#include "external/orbitlib/external/numericslib/src/data_array_def.h"
-
 
 SegmentGroup * new_segment_group(Body *dep_body, Body *arr_body, CelestSystem *system, LambertBranch lam_branch) {
 	SegmentGroup *new_group = malloc(sizeof(SegmentGroup));

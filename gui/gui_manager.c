@@ -8,6 +8,7 @@
 #include "transfer_app/porkchop_analyzer.h"
 #include "transfer_app/sequence_calculator.h"
 #include "transfer_app/itinerary_calculator.h"
+#include "transfer_app/trajectory_optimizer.h"
 #include "launch_app/launch_analyzer.h"
 #include "launch_app/capability_analyzer.h"
 #include "launch_app/launch_parameter_analyzer.h"
@@ -59,6 +60,7 @@ void start_gui(const char* gui_filepath) {
 	reset_sc();
 	end_porkchop_analyzer();
 	end_transfer_planner();
+	end_trajectory_optimizer();
 	// reset launch gui
 	close_launch_analyzer();
 	close_capability_analyzer();
@@ -104,6 +106,7 @@ void activate_app(GtkApplication *app, gpointer gui_filepath) {
 	init_sequence_calculator(builder);
 	init_porkchop_analyzer(builder);
 	init_transfer_planner(builder);
+	init_trajectory_optimizer(builder);
 	// init launch calc page
 //	init_launch_analyzer(builder);
 //	init_capability_analyzer(builder);

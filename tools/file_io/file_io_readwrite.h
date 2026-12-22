@@ -2,7 +2,7 @@
 #define KMAT_FILE_IO_READWRITE_H
 
 #include <stdio.h>
-#include "numericslib_vec.h"
+#include "numericslib.h"
 
 void write_u8(FILE *file, int value);
 void write_u16(FILE *file, int value);
