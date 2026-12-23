@@ -133,6 +133,8 @@ add_executable(KMAT
         nbody_calculator/dynamics.h
         gui/transfer_app/trajectory_optimizer.c
         gui/transfer_app/trajectory_optimizer.h
+        nbody_calculator/post_sim_prop.c
+        nbody_calculator/post_sim_prop.h
 )
 
 # Platform-specific setup
