@@ -75,13 +75,15 @@ G_MODULE_EXPORT void on_to_calc() {
 	DataArray2 *pos[64];
 	DataArray2 *pos2[64];
 	DataArray2 *energy[64];
+	DataArray2 *energy2[64];
 	DataArray2 *errors[64];
 	for(int i = 0; i < num_bodies; i++) errors[i] = data_array2_create();
 	for(int i = 0; i < num_bodies; i++) pos[i] = data_array2_create();
 	for(int i = 0; i < num_bodies; i++) pos2[i] = data_array2_create();
 	for(int i = 0; i < num_bodies; i++) energy[i] = data_array2_create();
-	double t = 0;
+	for(int i = 0; i < num_bodies; i++) energy2[i] = data_array2_create();
 	for(int i = 1; i < num_bodies; i++) data_array2_append_new(errors[i-1], vec2(0, 0));
+	double t = 0;
 	DataArray1 *all_t = data_array1_create();
 	DataArrayN *all_x = data_arrayn_create(ode.num_states);
 	DataArrayN *all_dxdt = data_arrayn_create(ode.num_states);
@@ -146,7 +148,7 @@ G_MODULE_EXPORT void on_to_calc() {
 	// 	}
 	// }
 
-	int num = 10000;
+	int num = 100000;
 	DataArray1 *test_t = data_array1_create();
 	for(int n = 0; n < num; n++) {
 		double max_time = data_array1_get(all_t, -1);
@@ -156,130 +158,62 @@ G_MODULE_EXPORT void on_to_calc() {
 
 	Vector3 *curr_pos = malloc(num_bodies*3*sizeof(Vector3));
 	Vector3 *curr_vel = malloc(num_bodies*3*sizeof(Vector3));
-	DataArray3 **act_pos = malloc(num_bodies*sizeof(DataArray3*));
-	for(int i = 0; i < num_bodies; i++) act_pos[i] = data_array3_create();
-	DataArray3 **test_pos1 = malloc(num_bodies*sizeof(DataArray3*));
-	for(int i = 0; i < num_bodies; i++) test_pos1[i] = data_array3_create();
-	DataArray3 **test_pos2 = malloc(num_bodies*sizeof(DataArray3*));
-	for(int i = 0; i < num_bodies; i++) test_pos2[i] = data_array3_create();
-	DataArray3 **test_pos3 = malloc(num_bodies*sizeof(DataArray3*));
-	for(int i = 0; i < num_bodies; i++) test_pos3[i] = data_array3_create();
-	DataArray2 *err1[64];
-	for(int i = 0; i < num_bodies; i++) err1[i] = data_array2_create();
-	DataArray2 *err2[64];
-	for(int i = 0; i < num_bodies; i++) err2[i] = data_array2_create();
-	DataArray2 *err3[64];
-	for(int i = 0; i < num_bodies; i++) err3[i] = data_array2_create();
-	TimingMeasurements tm = init_timing_measurements();
-
-	double *x_ = calloc(num_bodies*6, sizeof(double));
-	start_time_measurement(&tm);
-	for(int n = 0; n < data_array1_size(test_t); n++) {
+	Vector3 *curr_pos2 = malloc(num_bodies*3*sizeof(Vector3));
+	Vector3 *curr_vel2 = malloc(num_bodies*3*sizeof(Vector3));
+	for(int n = 0; n < data_array1_size(test_t); n+=10) {
 		double time = data_array1_get(test_t, n);
-		int idx0 = get_interpolation_init_idx(time, all_t);
-		x = data_arrayn_get(all_x, idx0);
-		memcpy(x_, x, num_bodies*6*sizeof(double));
-		run_dopri87_prop(x_, t, ode, time-data_array1_get(all_t, idx0), false, false);
-		reset_state_to_cb_in_origin(x_, num_bodies);
-		for(int i = 0; i < num_bodies; i++) {
-			Vector3 r = *(Vector3*)&x[3*i];
-			data_array3_append_new(act_pos[i], *(Vector3*)&x_[3*i]);
-			// data_array2_append_new(pos[i], vec2(r.x, r.y));
+
+		state_at_time(curr_pos, curr_vel, time, all_x, all_t, num_bodies);
+		state_at_time3(curr_pos2, curr_vel2, time, all_t, all_x, all_dxdt, num_bodies);
+		// state_at_time3(curr_pos, curr_vel, time, all_t, all_x, all_dxdt, num_bodies);
+		// positions_at_time2(curr_pos, time, all_x_, all_t_, num_bodies, all_bodies[0]->mu);
+
+		// int idx0 = n-1; if(idx0 < 0) idx0 = 0;
+		// x = data_arrayn_get(all_x, idx0);
+		// double *x_ = calloc(num_bodies*6, sizeof(double));
+		// memcpy(x_, x, num_bodies*6*sizeof(double));
+		// reset_state_to_cb_in_origin(x_, num_bodies);
+		// for(int i = 1; i < num_bodies; i++) curr_pos[i] = *(Vector3*)&x_[3*i];
+		// free(x_);
+
+		for(int i = 1; i < num_bodies; i++) {
+			Vector3 r = curr_pos[i];
+			Vector3 v = curr_vel[i];
+
+			// Vector3 r_ = *(Vector3*) &data_arrayn_get(all_x, n)[i*3];
+			// Vector3 v_ = *(Vector3*) &data_arrayn_get(all_x, n)[num_bodies*3+i*3];
+			// double r_err = mag_vec3(subtract_vec3(r, r_));
+			// double v_err = mag_vec3(subtract_vec3(v, v_));
+			// data_array2_append_new(pos[i-1], vec2(r_.x, r_.y));
+			// data_array2_append_new(pos[i-1], vec2(time/86400, r_err));
+
+			double e = sq_mag_vec3(v)/2 - all_bodies[0]->mu/mag_vec3(r);
+
+			data_array2_append_new(pos2[i-1], vec2(r.x, r.y));
+			data_array2_append_new(energy[i-1], vec2(time/86400, e));
+
+			r = curr_pos2[i];
+			v = curr_vel2[i];
+
+			e = sq_mag_vec3(v)/2 - all_bodies[0]->mu/mag_vec3(r);
+
+			data_array2_append_new(energy2[i-1], vec2(time/86400, e));
 		}
 	}
-	end_time_measurement(&tm, "Prop");
-	free(x_);
-
-	start_time_measurement(&tm);
-	for(int n = 0; n < data_array1_size(test_t); n++) {
-		double time = data_array1_get(test_t, n);
-		positions_at_time2(curr_pos, time, all_x, all_t, num_bodies, all_bodies[0]->mu);
-		for(int i = 0; i < num_bodies; i++) data_array3_append_new(test_pos1[i], curr_pos[i]);
-	}
-	end_time_measurement(&tm, "Hermite2");
-
-	start_time_measurement(&tm);
-	for(int n = 0; n < data_array1_size(test_t); n++) {
-		double time = data_array1_get(test_t, n);
-		positions_at_time(curr_pos, time, all_x, all_t, num_bodies);
-		for(int i = 0; i < num_bodies; i++) data_array3_append_new(test_pos2[i], curr_pos[i]);
-	}
-	end_time_measurement(&tm, "Hermite1");
-
-	start_time_measurement(&tm);
-	for(int n = 0; n < data_array1_size(test_t); n++) {
-		double time = data_array1_get(test_t, n);
-		positions_at_time3(curr_pos, time, all_t, all_x, all_dxdt, num_bodies);
-		for(int i = 0; i < num_bodies; i++) data_array3_append_new(test_pos3[i], curr_pos[i]);
-	}
-	end_time_measurement(&tm, "Hermite3");
-	print_timing_measurements(tm);
-	free_timing_measurements(&tm);
-
-	for(int n = 0; n < data_array1_size(test_t); n++) {
-		double time = data_array1_get(test_t, n);
-		for(int i = 0; i < num_bodies; i++) {
-			double err1_mag = mag_vec3(subtract_vec3(data_array3_get(test_pos1[i], n), data_array3_get(act_pos[i], n)));
-			double err2_mag = mag_vec3(subtract_vec3(data_array3_get(test_pos2[i], n), data_array3_get(act_pos[i], n)));
-			double err3_mag = mag_vec3(subtract_vec3(data_array3_get(test_pos3[i], n), data_array3_get(act_pos[i], n)));
-			data_array2_append_new(err1[i], vec2(time/86400, err1_mag));
-			data_array2_append_new(err2[i], vec2(time/86400, err2_mag));
-			data_array2_append_new(err3[i], vec2(time/86400, err3_mag));
-		}
-	}
-
-	// Vector3 *curr_pos = malloc(num_bodies*3*sizeof(Vector3));
-	// Vector3 *curr_vel = malloc(num_bodies*3*sizeof(Vector3));
-	// for(int n = 0; n < data_array1_size(all_t); n+=10) {
-	// 	double time = data_array1_get(all_t, n);
-	//
-	// 	// state_at_time(curr_pos, curr_vel, time, all_x_, all_t_, num_bodies);
-	// 	// positions_at_time2(curr_pos, time, all_x_, all_t_, num_bodies, all_bodies[0]->mu);
-	//
-	// 	int idx0 = n-1; if(idx0 < 0) idx0 = 0;
-	// 	x = data_arrayn_get(all_x, idx0);
-	// 	double *x_ = calloc(num_bodies*6, sizeof(double));
-	// 	memcpy(x_, x, num_bodies*6*sizeof(double));
-	// 	run_dopri87_prop(x_, t, ode, time-data_array1_get(all_t, idx0), false);
-	// 	reset_state_to_cb_in_origin(x_, num_bodies);
-	// 	for(int i = 1; i < num_bodies; i++) curr_pos[i] = *(Vector3*)&x_[3*i];
-	// 	free(x_);
-	//
-	// 	for(int i = 1; i < num_bodies; i++) {
-	// 		Vector3 r = curr_pos[i];
-	// 		// Vector3 v = curr_vel[i];
-	//
-	// 		Vector3 r_ = *(Vector3*) &data_arrayn_get(all_x, n)[i*3];
-	// 		Vector3 v_ = *(Vector3*) &data_arrayn_get(all_x, n)[num_bodies*3+i*3];
-	// 		double r_err = mag_vec3(subtract_vec3(r, r_));
-	// 		// double v_err = mag_vec3(subtract_vec3(v, v_));
-	// 		// data_array2_append_new(pos[i-1], vec2(r_.x, r_.y));
-	// 		data_array2_append_new(pos[i-1], vec2(time/86400, r_err));
-	//
-	// 		// double e = sq_mag_vec3(v)/2 - all_bodies[0]->mu/mag_vec3(r);
-	//
-	// 		data_array2_append_new(pos2[i-1], vec2(r.x, r.y));
-	// 		// data_array2_append_new(energy[i-1], vec2(time/86400, e));
-	// 	}
-	// }
 
 	data_array1_free(all_t);
 	data_arrayn_free(all_x);
 	data_arrayn_free(all_dxdt);
-	free(curr_pos);
-	free(curr_vel);
 
 	clear_coordinate_system(cs1);
 	clear_coordinate_system(cs2);
 	clear_coordinate_system(cs3);
 	for(int i = 0; i < num_bodies; i++) {
-		// plot_scatter_data2(cs1, energy[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+		plot_scatter_data2(cs1, energy[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+		plot_scatter_data2(cs1, energy2[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
 		// plot_scatter_data2(cs3, errors[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
 		// plot_scatter_data2(cs2, pos2[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-		plot_scatter_data2(cs2, pos[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-		plot_scatter_data2(cs0, err1[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-		plot_scatter_data2(cs1, err2[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-		plot_scatter_data2(cs3, err3[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+		// plot_scatter_data2(cs2, pos[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
 	}
 }
 
