@@ -65,29 +65,31 @@ Vector3 position_from_quintic_hermite(Vector3 r0, Vector3 r1, Vector3 v0, Vector
 	);
 }
 
-void positions_at_time(Vector3 *pos, double t, DataArrayN *all_x, DataArray1 *all_t, int num_bodies) {
+int get_interpolation_init_idx(double t, DataArray1 *all_t) {
+	if(t <= data_array1_get(all_t, 1)) return 0;
 	size_t num = data_array1_size(all_t);
+	if(t >= data_array1_get(all_t, (int) num-2)) return num-2;
+
 	int idx0 = 0, idx1 = (int) num - 1;
 	double *t_data = data_array1_get_data(all_t);
 
-	if(t <= data_array1_get(all_t, 1)) {
-		idx0 = 0; idx1 = 1;
-	} else if(t >= data_array1_get(all_t, (int) num-2)) {
-		idx0 = num-2; idx1 = num-1;
-	} else {
-		while(idx0 < idx1-1) {
-			int idx_m = (idx0 + idx1)/2;
-			if(t_data[idx_m] <= t && t_data[idx_m+1] > t) {
-				idx0 = idx_m; break;
-			}
-
-			if(t_data[idx_m] < t) idx0 = idx_m;
-			else idx1 = idx_m;
+	while(idx0 < idx1-1) {
+		int idx_m = (idx0 + idx1)/2;
+		if(t_data[idx_m] <= t && t_data[idx_m+1] > t) {
+			idx0 = idx_m; break;
 		}
+
+		if(t_data[idx_m] < t) idx0 = idx_m;
+		else idx1 = idx_m;
 	}
 
-	idx1 = idx0+1;
+	return idx0;
+}
 
+void positions_at_time(Vector3 *pos, double t, DataArrayN *all_x, DataArray1 *all_t, int num_bodies) {
+	int idx0 = get_interpolation_init_idx(t, all_t);
+	int idx1 = idx0+1;
+	double *t_data = data_array1_get_data(all_t);
 	double h = t_data[idx1] - t_data[idx0];
 
 	for(int i = 0; i < num_bodies; i++) {
@@ -101,28 +103,9 @@ void positions_at_time(Vector3 *pos, double t, DataArrayN *all_x, DataArray1 *al
 }
 
 void positions_at_time2(Vector3 *pos, double t, DataArrayN *all_x, DataArray1 *all_t, int num_bodies, double mu) {
-	size_t num = data_array1_size(all_t);
-	int idx0 = 0, idx1 = (int) num - 1;
+	int idx0 = get_interpolation_init_idx(t, all_t);
+	int idx1 = idx0+1;
 	double *t_data = data_array1_get_data(all_t);
-
-	if(t <= data_array1_get(all_t, 1)) {
-		idx0 = 0;
-	} else if(t >= data_array1_get(all_t, (int) num-2)) {
-		idx0 = num-2;
-	} else {
-		while(idx0 < idx1-1) {
-			int idx_m = (idx0 + idx1)/2;
-			if(t_data[idx_m] <= t && t_data[idx_m+1] > t) {
-				idx0 = idx_m; break;
-			}
-
-			if(t_data[idx_m] < t) idx0 = idx_m;
-			else idx1 = idx_m;
-		}
-	}
-
-	idx1 = idx0+1;
-
 	double h = t_data[idx1] - t_data[idx0];
 
 	for(int i = 0; i < num_bodies; i++) {
@@ -146,28 +129,28 @@ void positions_at_time2(Vector3 *pos, double t, DataArrayN *all_x, DataArray1 *a
 	}
 }
 
-void state_at_time(Vector3 *pos, Vector3 *vel, double t, DataArrayN *all_x, DataArray1 *all_t, int num_bodies) {
-	size_t num = data_array1_size(all_t);
-	int idx0 = 0, idx1 = (int) num - 1;
+void positions_at_time3(Vector3 *pos, double t, DataArray1 *all_t, DataArrayN *all_x, DataArrayN *all_dxdt, int num_bodies) {
+	int idx0 = get_interpolation_init_idx(t, all_t);
+	int idx1 = idx0+1;
 	double *t_data = data_array1_get_data(all_t);
+	double h = t_data[idx1] - t_data[idx0];
 
-	if(t <= data_array1_get(all_t, 1)) {
-		idx0 = 0; idx1 = 1;
-	} else if(t >= data_array1_get(all_t, (int) num-2)) {
-		idx0 = num-2; idx1 = num-1;
-	} else {
-		while(idx0 < idx1-1) {
-			int idx_m = (idx0 + idx1)/2;
-			if(t_data[idx_m] <= t && t_data[idx_m+1] > t) {
-				idx0 = idx_m; break;
-			}
+	for(int i = 0; i < num_bodies; i++) {
+		Vector3 r0 = *((Vector3*) &data_arrayn_get(all_x, idx0)[i*3]);
+		Vector3 r1 = *((Vector3*) &data_arrayn_get(all_x, idx1)[i*3]);
+		Vector3 v0 = *((Vector3*) &data_arrayn_get(all_x, idx0)[num_bodies*3 + i*3]);
+		Vector3 v1 = *((Vector3*) &data_arrayn_get(all_x, idx1)[num_bodies*3 + i*3]);
+		Vector3 a0 = *((Vector3*) &data_arrayn_get(all_dxdt, idx0)[num_bodies*3 + i*3]);
+		Vector3 a1 = *((Vector3*) &data_arrayn_get(all_dxdt, idx1)[num_bodies*3 + i*3]);
 
-			if(t_data[idx_m] < t) idx0 = idx_m;
-			else idx1 = idx_m;
-		}
+		pos[i] = position_from_quintic_hermite(r0, r1, v0, v1, a0, a1, t-t_data[idx0], h);
 	}
+}
 
-	idx1 = idx0+1;
+void state_at_time(Vector3 *pos, Vector3 *vel, double t, DataArrayN *all_x, DataArray1 *all_t, int num_bodies) {
+	int idx0 = get_interpolation_init_idx(t, all_t);
+	int idx1 = idx0+1;
+	double *t_data = data_array1_get_data(all_t);
 
 	double h = t_data[idx1] - t_data[idx0];
 
