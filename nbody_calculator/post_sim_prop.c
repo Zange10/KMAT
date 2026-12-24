@@ -211,9 +211,3 @@ void state_at_time3(Vector3 *pos, Vector3 *vel, double t, DataArray1 *all_t, Dat
 		vel[i] = velocity_from_quintic_hermite(r0, r1, v0, v1, a0, a1, t-t_data[idx0], h);
 	}
 }
-
-void reset_recorded_states_to_cb_in_origin(DataArrayN *all_x, int num_bodies) {
-	for(int i = 0; i < data_arrayn_size(all_x); i++) {
-		reset_state_to_cb_in_origin(data_arrayn_get(all_x, i), num_bodies);
-	}
-}
