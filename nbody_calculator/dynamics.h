@@ -13,6 +13,6 @@ typedef struct {
 void model_dxdt(double *x, double *dxdt, size_t num_states, void *params);
 double model_error_acc(double *dp, double *dq, size_t num_states, void *params);
 void create_state_space_from_system(CelestSystem *system, int ephem_idx, double *x);
-
+void reset_state_to_cb_in_origin(double *x, int num_bodies);
 
 #endif //KMAT_DYNAMICS_H

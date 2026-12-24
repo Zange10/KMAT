@@ -36,7 +36,7 @@ void init_trajectory_optimizer(GtkBuilder *builder) {
 
 G_MODULE_EXPORT void on_to_calc() {
 	CelestSystem *system = get_system_by_name("Solar System (Ephemeris)");
-
+	system = system->bodies[7]->system;
 	Body *all_bodies[64];
 	int min_ephem = 0;
 	int max_ephem = 5;
@@ -74,10 +74,12 @@ G_MODULE_EXPORT void on_to_calc() {
 
 	DataArray2 *pos[64];
 	DataArray2 *pos2[64];
+	DataArray2 *energy[64];
 	DataArray2 *errors[64];
 	for(int i = 0; i < num_bodies; i++) errors[i] = data_array2_create();
 	for(int i = 0; i < num_bodies; i++) pos[i] = data_array2_create();
 	for(int i = 0; i < num_bodies; i++) pos2[i] = data_array2_create();
+	for(int i = 0; i < num_bodies; i++) energy[i] = data_array2_create();
 	double t = 0;
 	for(int i = 1; i < num_bodies; i++) data_array2_append_new(errors[i-1], vec2(0, 0));
 	DataArray1 *all_t = data_array1_create();
@@ -88,18 +90,15 @@ G_MODULE_EXPORT void on_to_calc() {
 	for(int ephem_idx = min_ephem+1; ephem_idx <= max_ephem; ephem_idx++) {
 		printf("%d\n", ephem_idx);
 		double dt_in_days = all_bodies[1]->ephem[ephem_idx].epoch-all_bodies[1]->ephem[ephem_idx-1].epoch;
-		double total_prop_time = dt_in_days*86400;ODEResult res = run_dopri87_prop(x, t, ode, total_prop_time, true);
+		double total_prop_time = dt_in_days*86400;
+		ODEResult res = run_dopri87_prop(x, t, ode, total_prop_time, true);
+		reset_state_to_cb_in_origin(x, num_bodies);
 		data_array1_append_array(all_t, res.t, true);
 		data_arrayn_append_array(all_x, res.x, true);
 		res.t = NULL;
 		res.x = NULL;
 		free_ode_result(res);
 		sim_time += res.calc_time;
-		Vector3 r0 = *((Vector3*) x);
-		for(int i = 0; i < num_bodies; i++) {
-			Vector3 *r = (Vector3*) &x[i*3];
-			*r = subtract_vec3(*r, r0);
-		}
 		t+=total_prop_time;
 
 		create_state_space_from_system(system, ephem_idx, x_target);
@@ -115,43 +114,92 @@ G_MODULE_EXPORT void on_to_calc() {
 		}
 	}
 
+	reset_recorded_states_to_cb_in_origin(all_x, num_bodies);
+
 	printf("\n\ntotal sim time: %fs\n", sim_time);
 
 	free(x); free(x_target);
+
+
+
+	DataArrayN *all_x_ = data_arrayn_create(num_bodies*6);
+	DataArray1 *all_t_ = data_array1_create();
+	for(int i = 0; i < data_arrayn_size(all_x); i += 2) {
+		data_arrayn_append_new_from_values(all_x_, data_arrayn_get(all_x, i));
+		data_array1_append_new(all_t_, data_array1_get(all_t, i));
+	}
+
 
 	for(int n = 0; n < data_array1_size(all_t); n++) {
 		double time = data_array1_get(all_t, n);
 
 		for(int i = 1; i < num_bodies; i++) {
 			Vector3 r_ = *(Vector3*) &data_arrayn_get(all_x, n)[i*3];
-			data_array2_append_new(pos[i-1], vec2(r_.x, r_.y));
+			Vector3 v_ = *(Vector3*) &data_arrayn_get(all_x, n)[num_bodies*3+i*3];
+			double e = sq_mag_vec3(v_)/2 - all_bodies[0]->mu/mag_vec3(r_);
+			// data_array2_append_new(pos[i-1], vec2(r_.x, r_.y));
+			// data_array2_append_new(pos[i-1], vec2(time/86400, e));
 		}
 	}
 
-	int num = 2573;
-	Vector3 *curr_pos = malloc(num_bodies*3*sizeof(Vector3));
-	for(int n = 0; n < num; n++) {
-		double max_time = data_array1_get(all_t, -1);
-		double time = n * max_time/(num-1);
+	int num = 10000;
+	// Vector3 *curr_pos = malloc(num_bodies*3*sizeof(Vector3));
+	// Vector3 *curr_vel = malloc(num_bodies*3*sizeof(Vector3));
+	// for(int n = 0; n < num; n++) {
+	// 	double max_time = data_array1_get(all_t, -1);
+	// 	double time = n * max_time/(num-1);
+	//
+	// 	state_at_time(curr_pos, curr_vel, time, all_x_, all_t_, num_bodies);
+	//
+	// 	for(int i = 1; i < num_bodies; i++) {
+	// 		Vector3 r = curr_pos[i];
+	// 		Vector3 v = curr_vel[i];
+	//
+	// 		double e = sq_mag_vec3(v)/2 - all_bodies[0]->mu/mag_vec3(r);
+	//
+	// 		data_array2_append_new(pos2[i-1], vec2(r.x, r.y));
+	// 		data_array2_append_new(energy[i-1], vec2(time/86400, e));
+	// 	}
+	// }
 
-		positions_at_time(curr_pos, time, all_x, all_t, num_bodies);
+	Vector3 *curr_pos = malloc(num_bodies*3*sizeof(Vector3));
+	Vector3 *curr_vel = malloc(num_bodies*3*sizeof(Vector3));
+	for(int n = 0; n < data_array1_size(all_t); n++) {
+		double time = data_array1_get(all_t, n);
+
+		// state_at_time(curr_pos, curr_vel, time, all_x_, all_t_, num_bodies);
+		positions_at_time2(curr_pos, time, all_x_, all_t_, num_bodies, all_bodies[0]->mu);
 
 		for(int i = 1; i < num_bodies; i++) {
 			Vector3 r = curr_pos[i];
+			// Vector3 v = curr_vel[i];
+
+			Vector3 r_ = *(Vector3*) &data_arrayn_get(all_x, n)[i*3];
+			Vector3 v_ = *(Vector3*) &data_arrayn_get(all_x, n)[num_bodies*3+i*3];
+			double r_err = mag_vec3(subtract_vec3(r, r_));
+			// double v_err = mag_vec3(subtract_vec3(v, v_));
+			// data_array2_append_new(pos[i-1], vec2(r_.x, r_.y));
+			data_array2_append_new(pos[i-1], vec2(time/86400, r_err));
+
+			// double e = sq_mag_vec3(v)/2 - all_bodies[0]->mu/mag_vec3(r);
+
 			data_array2_append_new(pos2[i-1], vec2(r.x, r.y));
+			// data_array2_append_new(energy[i-1], vec2(time/86400, e));
 		}
 	}
 
 	data_array1_free(all_t);
 	data_arrayn_free(all_x);
 	free(curr_pos);
+	free(curr_vel);
 
 	clear_coordinate_system(cs1);
 	clear_coordinate_system(cs2);
 	clear_coordinate_system(cs3);
 	for(int i = 0; i < num_bodies; i++) {
+		// plot_scatter_data2(cs1, energy[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
 		plot_scatter_data2(cs3, errors[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
-		scatter_data2(cs2, pos[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
+		plot_scatter_data2(cs1, pos[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
 		plot_scatter_data2(cs0, pos2[i], CS_AXIS_NUMBER, CS_AXIS_NUMBER, false);
 	}
 }

@@ -155,3 +155,13 @@ void create_state_space_from_system(CelestSystem *system, int ephem_idx, double 
 	}
 }
 
+void reset_state_to_cb_in_origin(double *x, int num_bodies) {
+	Vector3 r0 = *((Vector3*) x);
+	Vector3 v0 = *((Vector3*) &x[3*num_bodies]);
+	for(int i = 0; i < num_bodies; i++) {
+		Vector3 *r = (Vector3*) &x[i*3];
+		Vector3 *v = (Vector3*) &x[num_bodies*3 + i*3];
+		*r = subtract_vec3(*r, r0);
+		*v = subtract_vec3(*v, v0);
+	}
+}
